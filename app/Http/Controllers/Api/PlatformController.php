@@ -80,6 +80,7 @@ final class PlatformController extends Controller
             'id' => $c->id,
             'name' => $c->name,
             'createdAt' => Clock::iso($c->created_at),
+            'license' => \App\Services\Licensing::state($c->id), // NUOVO: licenza in corso
             'archived' => $c->archived_at !== null,
             'recipes' => (int) ($recipes[$c->id] ?? 0),
             'ingredients' => (int) ($ingredients[$c->id] ?? 0),
@@ -100,19 +101,25 @@ final class PlatformController extends Controller
             'adminEmail' => S::string()->trim()->toLowerCase()->refine(fn ($v) => filter_var($v, FILTER_VALIDATE_EMAIL) !== false, 'Email non valida.'),
             'sendEmail' => S::bool()->default(false),
             'promoCode' => S::string()->trim()->max(40)->nullable()->optional(),
+            'planId' => S::uuid()->nullable()->optional(),
         ]));
         // NUOVO: codice promo del promotore che ha presentato il cliente (facoltativo)
         $promoter = ($body['promoCode'] ?? '') !== '' ? Promoters::require($body['promoCode']) : null;
 
-        return self::makeCompany($auth, $body['name'], $body['adminName'], $body['adminEmail'], $body['sendEmail'], $promoter, 'platform');
+        return self::makeCompany($auth, $body['name'], $body['adminName'], $body['adminEmail'], $body['sendEmail'], $promoter, 'platform', null, $body['planId'] ?? null);
     }
 
     /** Crea l'azienda con l'invito del suo amministratore (usata anche per approvare le richieste di attivazione). */
-    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null): array
+    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null, ?string $planId = null): array
     {
-        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after) {
+        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after, $planId) {
             $id = (string) Str::uuid();
             DB::table('companies')->insert(['id' => $id, 'name' => $name, 'created_at' => Clock::now()]);
+            // NUOVO: licenza scelta dal superadmin, altrimenti la prova gratuita
+            $planId ??= \App\Services\Licensing::trialPlanId();
+            if ($planId) {
+                \App\Services\Licensing::assign($id, $planId, null, ['userId' => $auth->userId()]);
+            }
             if ($promoter) {
                 Promoters::attach($id, $promoter, $via);
             }

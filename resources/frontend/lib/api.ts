@@ -48,6 +48,10 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
       window.dispatchEvent(new CustomEvent('foodcost:unauthorized'))
     }
+    // NUOVO: licenza scaduta o servizio non incluso: si rilegge lo stato della licenza (il portale mostra la pagina giusta)
+    if ((res.status === 402 || err?.code === 'module_not_included') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('foodcost:license'))
+    }
     throw new ApiError(res.status, err?.code ?? 'error', err?.message ?? `Errore ${res.status}`, err?.details ?? null)
   }
   return data as T

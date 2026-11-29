@@ -31,6 +31,8 @@ export interface PlatformRecipe {
 }
 
 export interface Company {
+  /** NUOVO: licenza in corso */
+  license?: import('./session').License | null
   id: string
   name: string
   createdAt: string

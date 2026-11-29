@@ -37,6 +37,8 @@ abstract class Controller
         if (! $auth->company || ! $auth->role) {
             throw new AppError(409, 'no_active_company', 'Seleziona un’azienda per continuare.');
         }
+        // NUOVO: licenza (servizi inclusi, scadenza con tolleranza, blocco)
+        \App\Services\Licensing::enforce($auth, $req);
         foreach ($perms as $p) {
             if (! $auth->can($p)) {
                 throw AppError::forbidden();

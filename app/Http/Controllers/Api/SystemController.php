@@ -37,6 +37,8 @@ final class SystemController extends Controller
         DB::table('sessions')->where('expires_at', '<', now('UTC')->format('Y-m-d H:i:s.v'))->delete();
         // NUOVO: avvisi di variazione più vecchi di 90 giorni
         \App\Services\ChangeAlerts::prune();
+        // NUOVO: avvisi di scadenza delle licenze (una volta per avviso)
+        \App\Http\Controllers\Api\LicenseController::notifyExpiring();
 
         return ['ok' => true, 'jobs' => $done];
     }

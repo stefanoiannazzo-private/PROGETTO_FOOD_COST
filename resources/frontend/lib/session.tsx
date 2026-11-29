@@ -16,6 +16,23 @@ export interface Me {
   tourDone?: boolean
   /** NUOVO: tablet di servizio dell'area Ordini (solo sala e cucina, operatore con PIN) */
   serviceDevice?: boolean
+  /** NUOVO: licenza dell'azienda attiva */
+  license?: License | null
+  modules?: Array<{ key: string; label: string; description: string; requires: string[] }>
+}
+
+export interface License {
+  /** active | expiring (ultimi 15 giorni) | grace (scaduta, in tolleranza) | blocked | none */
+  status: 'active' | 'expiring' | 'grace' | 'blocked' | 'none'
+  modules: string[]
+  planName: string | null
+  kind: string | null
+  startsOn: string | null
+  endsOn: string | null
+  graceUntil: string | null
+  daysLeft: number | null
+  nextStartsOn: string | null
+  assistAll?: boolean
 }
 
 export function useMe() {

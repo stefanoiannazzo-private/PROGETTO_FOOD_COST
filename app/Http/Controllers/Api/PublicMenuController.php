@@ -88,7 +88,8 @@ class PublicMenuController extends Controller
     {
         $s = DB::table('ordering_settings')->where('public_token', $token)->first();
         $company = $s ? DB::table('companies')->where('id', $s->company_id)->whereNull('archived_at')->first(['id', 'name']) : null;
-        if (! $s || ! $company) {
+        // NUOVO: menu digitale solo con il servizio Ordini incluso e la licenza in corso
+        if (! $s || ! $company || ! \App\Services\Licensing::has($company->id, 'orders')) {
             throw AppError::notFound('Menu');
         }
 

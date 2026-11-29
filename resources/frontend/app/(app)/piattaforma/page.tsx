@@ -10,6 +10,7 @@ import { dateTime, num } from '@/lib/num'
 import { useSwitchCompany } from '@/lib/session'
 import type { Company } from '@/lib/platform'
 import { PageHead } from '@/components/AppShell'
+import { CompanyLicenseDrawer, LicenseBadge, usePlans, durationLabel } from '@/components/LicenseAdmin'
 import { Drawer, Empty, ErrorBox, errorMessage, Field, fieldErrors, Icon, Skeleton, useToast } from '@/components/ui'
 
 /** NUOVO: console del superadmin — aziende clienti (tenant), creazione e assistenza. */
@@ -35,6 +36,7 @@ export default function PlatformPage() {
   const [renewed, setRenewed] = useState<{ id: string; email: string; inviteLink: string; company: string } | null>(null)
   const [archived, setArchived] = useState(false)
   const [promoFor, setPromoFor] = useState<Company | null>(null)
+  const [licenseFor, setLicenseFor] = useState<string | null>(null)
   const ov = useQuery({ queryKey: ['platform', 'overview'], queryFn: () => api.get<Overview>('/platform/overview') })
   const q = useQuery({ queryKey: ['platform', 'companies'], queryFn: () => api.get<{ data: Company[] }>('/platform/companies') })
   const rows = (q.data?.data ?? []).filter((c) => c.archived === archived)
@@ -103,6 +105,7 @@ export default function PlatformPage() {
                 <tr>
                   <th>Azienda</th>
                   <th>Amministratori</th>
+                  <th>Licenza</th>
                   <th>Presentata da</th>
                   <th className="num">Utenti</th>
                   <th className="num">Ricette</th>
@@ -144,6 +147,12 @@ export default function PlatformPage() {
                         </div>
                       ))}
                       {c.admins.length + c.pendingAdminInvitations.length === 0 ? <span className="badge warn">nessun amministratore</span> : null}
+                    </td>
+                    <td>
+                      {/* NUOVO: licenza in corso; il pulsante apre assegna / rinnova / incassi */}
+                      <button type="button" className="lic-cell" title="Gestisci la licenza" onClick={() => setLicenseFor(c.id)}>
+                        <LicenseBadge l={c.license} />
+                      </button>
                     </td>
                     <td className="small">
                       <div className="row" style={{ gap: 6, flexWrap: 'nowrap', alignItems: 'center' }}>
@@ -215,6 +224,7 @@ export default function PlatformPage() {
       </div>
       {creating ? <CreateCompany onClose={() => setCreating(false)} /> : null}
       {promoFor ? <EditPromo company={promoFor} onClose={() => setPromoFor(null)} /> : null}
+      {licenseFor ? <CompanyLicenseDrawer companyId={licenseFor} onClose={() => setLicenseFor(null)} /> : null}
       {renewed ? (
         <Drawer
           title={`Nuovo link di invito — ${renewed.company}`}
@@ -234,7 +244,10 @@ export default function PlatformPage() {
 
 function CreateCompany({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
-  const [v, setV] = useState({ name: '', adminName: '', adminEmail: '', promoCode: '' })
+  const [v, setV] = useState({ name: '', adminName: '', adminEmail: '', promoCode: '', planId: '' })
+  // NUOVO: licenza dell'azienda (predefinita: la prova gratuita)
+  const plans = usePlans()
+  const planOptions = (plans.data?.data ?? []).filter((p) => p.isActive)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -261,7 +274,7 @@ function CreateCompany({ onClose }: { onClose: () => void }) {
                 setError('')
                 setBusy(true)
                 try {
-                  const r = await api.post<{ name: string; invitation: { id: string; mail: string; email: string; inviteLink?: string } }>('/platform/companies', { ...v, sendEmail: false })
+                  const r = await api.post<{ name: string; invitation: { id: string; mail: string; email: string; inviteLink?: string } }>('/platform/companies', { ...v, planId: v.planId || null, sendEmail: false })
                   qc.invalidateQueries({ queryKey: ['platform'] })
                   setDone(r)
                 } catch (e) {
@@ -305,6 +318,18 @@ function CreateCompany({ onClose }: { onClose: () => void }) {
           </div>
           <Field label="Codice promo" htmlFor="co-promo" error={errors.promoCode} hint="Facoltativo: il codice del promotore che ti ha presentato il cliente. Se lo lasci vuoto, potrà inserirlo lui quando accetta l’invito.">
             <input id="co-promo" className="input mono" value={v.promoCode} onChange={(e) => setV({ ...v, promoCode: e.target.value.toUpperCase() })} placeholder="es. MARIO24" autoCapitalize="characters" />
+          </Field>
+          <Field label="Licenza" htmlFor="co-plan" hint="Parte da oggi. Potrai cambiarla, rinnovarla e segnare gli incassi dalla colonna «Licenza».">
+            <select id="co-plan" className="input" value={v.planId} onChange={(e) => setV({ ...v, planId: e.target.value })}>
+              <option value="">Prova gratuita</option>
+              {planOptions
+                .filter((p) => p.kind !== 'trial')
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — {durationLabel(p)}
+                  </option>
+                ))}
+            </select>
           </Field>
         </div>
       )}

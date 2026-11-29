@@ -4,6 +4,9 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useCan, useMe } from '@/lib/session'
+import { useQuery } from '@tanstack/react-query'
+import { date, euro } from '@/lib/num'
+import type { License } from '@/lib/session'
 import { PageHead } from '@/components/AppShell'
 import { errorMessage, Field, fieldErrors, useToast, PasswordInput } from '@/components/ui'
 
@@ -19,6 +22,8 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead title="Impostazioni" />
+      {/* NUOVO: licenza dell'azienda */}
+      {me?.company && !me.serviceDevice ? <MyLicense /> : null}
       <div className="stack loose" style={{ maxWidth: 720 }}>
         <div className="card">
           <div className="card-head">
@@ -112,5 +117,64 @@ export default function SettingsPage() {
         ) : null}
       </div>
     </>
+  )
+}
+
+/** NUOVO — la licenza dell'azienda: servizi inclusi, scadenza e (per il titolare) i periodi. */
+function MyLicense() {
+  const q = useQuery({
+    queryKey: ['license'],
+    queryFn: () =>
+      api.get<{
+        state: License
+        graceDays: number
+        modules: Array<{ key: string; label: string; description: string }>
+        periods: Array<{ planName: string; kind: string; startsOn: string; endsOn: string | null; price: string; vatPercent: string; paymentStatus: string | null }>
+      }>('/license'),
+  })
+  const d = q.data
+  if (!d) return null
+  const s = d.state
+  const STATUS: Record<string, string> = { da_pagare: 'da pagare', pagato: 'pagato', scaduto: 'scaduto', rinnovato: 'rinnovato' }
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-head">
+        <h2>La tua licenza</h2>
+        <span className={`badge ${s.status === 'active' ? 'ok' : s.status === 'expiring' ? 'warn' : s.status === 'none' ? '' : 'err'}`}>
+          {s.status === 'active' ? 'attiva' : s.status === 'expiring' ? 'in scadenza' : s.status === 'grace' ? 'scaduta, in tolleranza' : s.status === 'blocked' ? 'scaduta' : 'non attiva'}
+        </span>
+      </div>
+      <div className="card-body stack">
+        <div>
+          <strong>{s.planName ?? '—'}</strong>
+          <span className="small muted">
+            {s.endsOn ? ` · dal ${date(s.startsOn)} al ${date(s.endsOn)}` : s.startsOn ? ` · dal ${date(s.startsOn)}, senza scadenza` : ''}
+            {s.nextStartsOn ? ` · rinnovata dal ${date(s.nextStartsOn)}` : ''}
+          </span>
+        </div>
+        <ul className="plan-mods">
+          {d.modules.map((m) => (
+            <li key={m.key} className={s.modules.includes(m.key) ? 'on' : ''} title={m.description}>
+              {s.modules.includes(m.key) ? '✓' : '✕'} {m.label}
+              {!s.modules.includes(m.key) ? <span className="small faint"> — non incluso</span> : null}
+            </li>
+          ))}
+        </ul>
+        {d.periods.length ? (
+          <details>
+            <summary className="small">Storico della licenza</summary>
+            <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+              {d.periods.map((p, i) => (
+                <li key={i}>
+                  {p.planName}: {date(p.startsOn)} → {p.endsOn ? date(p.endsOn) : 'senza scadenza'}
+                  {p.paymentStatus ? ` · ${euro(String(Number(p.price) * (1 + Number(p.vatPercent) / 100)))} IVA compresa · ${STATUS[p.paymentStatus]}` : ''}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <p className="small faint" style={{ margin: 0 }}>Per rinnovare o aggiungere servizi contatta Ricetta Quadra dalla pagina Assistenza.</p>
+      </div>
+    </div>
   )
 }

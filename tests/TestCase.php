@@ -49,6 +49,9 @@ abstract class TestCase extends BaseTestCase
     {
         $id = (string) Str::uuid();
         DB::table('companies')->insert(['id' => $id, 'name' => $name, 'created_at' => Clock::now()]);
+        // NUOVO: licenza con tutti i servizi e senza scadenza (i test delle licenze la cambiano)
+        DB::table('company_licenses')->insert(['id' => (string) Str::uuid(), 'company_id' => $id, 'plan_name' => 'Fondatori', 'kind' => 'founders',
+            'modules' => json_encode(\App\Support\Modules::keys()), 'starts_on' => '2020-01-01', 'ends_on' => null, 'price' => 0, 'created_at' => Clock::now(), 'updated_at' => Clock::now()]);
 
         return $id;
     }

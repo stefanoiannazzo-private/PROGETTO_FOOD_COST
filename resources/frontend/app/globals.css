@@ -926,3 +926,29 @@ span.ellipsis.topbar-company { display: inline-block; }
 .dup-keep input { width: 18px; height: 18px; }
 .dup-list li.dup-skip { background: var(--surface-2); }
 .dup-list li.dup-skip strong { font-weight: 500; }
+
+/* NUOVO — licenze */
+.license-lock { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft, #f6e7e2); color: var(--accent, #b5401f); }
+.license-lock svg { width: 26px; height: 26px; }
+.lic-badge { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.mod-list { display: grid; gap: 8px; }
+.mod-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.mod-item.on { border-color: var(--accent, #b5401f); background: var(--accent-soft, #f9eeea); }
+.mod-item input { width: 18px; height: 18px; margin-top: 2px; }
+.lic-period.off { opacity: .5; }
+.pay-select { width: 140px; font-weight: 600; }
+.pay-select.ok { color: var(--ok, #2e7d4f); } .pay-select.warn { color: #9a6a00; } .pay-select.err { color: var(--danger, #b3261e); } .pay-select.info { color: #2457a6; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.plan-card { display: flex; } .plan-card > .card-body { flex: 1; display: flex; flex-direction: column; }
+.plan-card.off { opacity: .6; }
+.plan-price strong { font-size: 24px; }
+.plan-mods { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.plan-mods li { display: flex; gap: 6px; align-items: center; color: var(--faint, #999); }
+.plan-mods li.on { color: inherit; }
+.plan-mods svg { width: 16px; height: 16px; }
+.plan-mods li.on svg { color: var(--ok, #2e7d4f); }
+.exp-list { list-style: none; margin: 0; padding: 0; }
+.exp-list li { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border); }
+.lic-cell { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.lic-cell:hover .badge { text-decoration: underline; }
+.input.pay-select { width: auto; min-width: 140px; }

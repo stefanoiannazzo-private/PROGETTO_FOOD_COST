@@ -174,7 +174,7 @@ final class ProfitabilityController extends Controller
 
         return [
             'date' => $date,
-            'week' => $week,
+            'week' => \App\Services\Licensing::has($ctx->companyId(), 'orders') || $ctx->assist ? $week : null, // NUOVO: avanzamento reale solo con il servizio Ordini
             'settings' => $settings,
             'openDaysPerWeek' => $openDays,
             'categories' => self::CATEGORIES,

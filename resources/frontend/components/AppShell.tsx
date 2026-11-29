@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
-import { useMe, useSwitchCompany } from '@/lib/session'
+import { hasModule, moduleForPath, MODULE_LABELS } from '@/lib/modules'
+import { useMe, useSwitchCompany, type License } from '@/lib/session'
 import { Icon, Skeleton } from './ui'
 import { MobileTables } from './MobileTables'
 import { Tour } from './Tour'
@@ -48,6 +49,8 @@ const PLATFORM_NAV: Array<{ href: string; label: string; icon: string }> = [
   { href: '/piattaforma/confronti', label: 'Confronti ricette', icon: 'copy' },
   { href: '/piattaforma/assistenza', label: 'Assistenza clienti', icon: 'lifebuoy' },
   { href: '/piattaforma/promotori', label: 'Promotori', icon: 'gift' },
+  { href: '/piattaforma/licenze', label: 'Licenze', icon: 'key' },
+  { href: '/piattaforma/incassi', label: 'Incassi', icon: 'euro' },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -96,10 +99,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!me?.company || pathname !== '/') return
     const p = new Set(me.permissions)
-    if (p.has('recipes.read') || p.has('costs.read')) return
+    if ((p.has('recipes.read') || p.has('costs.read')) && hasModule(me, 'food_cost')) return
+    if (!hasModule(me, 'food_cost') && hasModule(me, 'orders')) {
+      router.replace(p.has('orders.take') ? '/sala' : p.has('orders.kitchen') ? '/cucina' : p.has('orders.manage') ? '/ordini/menu' : '/assistenza')
+      return
+    }
+    if (!hasModule(me, 'food_cost')) {
+      router.replace('/assistenza')
+      return
+    }
     router.replace(p.has('orders.take') ? '/sala' : p.has('orders.kitchen') ? '/cucina' : p.has('orders.manage') ? '/ordini/menu' : '/assistenza')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.company?.id, pathname])
+
+  useEffect(() => {
+    const onLicense = () => qc.invalidateQueries({ queryKey: ['me'] })
+    window.addEventListener('foodcost:license', onLicense)
+    return () => window.removeEventListener('foodcost:license', onLicense)
+  }, [qc])
 
   useEffect(() => {
     const onUnauth = () => {
@@ -169,13 +186,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isActive = (href: string) => (href === '/' || href === '/piattaforma' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`))
 
   // NUOVO: barra in basso su smartphone (solo dentro un'azienda; la console piattaforma usa il menu laterale)
-  const sections = me.company ? NAV.filter((n) => (!n.perm || perms.has(n.perm)) && (!n.adminOnly || me.role === 'admin')) : []
-  // NUOVO: camerieri e cucina (senza ricette) hanno in basso le pagine operative
-  const opsOnly = !perms.has('recipes.read') && !perms.has('costs.read')
+  // NUOVO: nel menu solo i servizi inclusi nella licenza
+  const sections = me.company ? NAV.filter((n) => (!n.perm || perms.has(n.perm)) && (!n.adminOnly || me.role === 'admin') && hasModule(me, moduleForPath(n.href))) : []
+  // NUOVO: camerieri e cucina (senza ricette) hanno in basso le pagine operative; così anche una licenza senza Food cost
+  const opsOnly = (!perms.has('recipes.read') && !perms.has('costs.read')) || !hasModule(me, 'food_cost')
   const opsTabs = sections.filter((n) => ['/sala', '/cucina', '/ordini/menu', '/assistenza', '/impostazioni'].includes(n.href))
   const mainTabs = opsOnly ? opsTabs.slice(0, 2) : [NAV.find((n) => n.href === '/ricette')!, { ...NAV.find((n) => n.href === '/ingredienti')!, label: 'Prodotti' }]
-  const fourth = opsOnly ? (opsTabs[2] ?? opsTabs[opsTabs.length - 1] ?? NAV[0]!) : me.role === 'admin' ? NAV.find((n) => n.href === '/redditivita')! : NAV[0]!
-  const quick = [
+  const fourth = opsOnly ? (opsTabs[2] ?? opsTabs[opsTabs.length - 1] ?? NAV[0]!) : me.role === 'admin' && hasModule(me, 'profitability') ? NAV.find((n) => n.href === '/redditivita')! : NAV[0]!
+  const fc = hasModule(me, 'food_cost')
+  const quick = !fc ? [] : [
     perms.has('recipes.manage') ? { key: 'r', label: 'Nuova ricetta', hint: 'Piatto o preparazione', icon: 'book', path: '/ricette/nuova' } : null,
     perms.has('ingredients.manage') ? { key: 'i', label: 'Nuovo prodotto', hint: 'Ingrediente con il suo prezzo', icon: 'box', path: '/ingredienti', action: 'nuovo-ingrediente' } : null,
     perms.has('imports.manage') && perms.has('ingredients.manage') && perms.has('costs.read')
@@ -264,7 +283,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             }}
           />
         </header>
-        <main className="content">{children}</main>
+        <main className="content">
+          {/* NUOVO: avviso di scadenza della licenza (titolare) */}
+          {me.company && me.license && !me.assist && me.role === 'admin' && (me.license.status === 'expiring' || me.license.status === 'grace') ? <LicenseNotice license={me.license} /> : null}
+          {me.company && me.license && !me.assist && (me.license.status === 'blocked' || me.license.status === 'none') && !pathname.startsWith('/assistenza') && !onPlatform ? (
+            <LicenseBlocked me={me} />
+          ) : me.company && !onPlatform && !hasModule(me, moduleForPath(pathname)) ? (
+            <NotIncluded module={moduleForPath(pathname)!} />
+          ) : (
+            children
+          )}
+        </main>
         <MobileTables />
         <OfflineBanner />
         {bottomNav ? (
@@ -282,6 +311,84 @@ export function AppShell({ children }: { children: ReactNode }) {
         {tourOpen && me.company ? <Tour me={me} onClose={() => setTourOpen(false)} /> : null}
         {/* NUOVO: promemoria mensile fatture e bollette (non sopra la guida, non in «Assisti», non nella console) */}
         {me.company ? <MonthlyReminder companyId={me.company.id} blocked={tourOpen || !!me.assist || me.tourDone === false || pathname.startsWith('/piattaforma')} /> : null}
+      </div>
+    </div>
+  )
+}
+
+/** NUOVO — avviso di licenza in scadenza o scaduta (in tolleranza). */
+function LicenseNotice({ license }: { license: License }) {
+  const fmt = (d: string | null) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
+  const trial = license.kind === 'trial'
+  return (
+    <div className={`alert ${license.status === 'grace' ? 'err' : 'warn'}`} style={{ marginBottom: 14 }}>
+      <Icon name="alert" />
+      <div className="grow">
+        {license.status === 'grace' ? (
+          <>
+            <strong>{trial ? 'La prova gratuita è finita' : 'La licenza è scaduta'} il {fmt(license.endsOn)}.</strong> Il portale funziona ancora fino al {fmt(license.graceUntil)}, poi si blocca: contatta Ricetta Quadra per {trial ? 'attivare una licenza' : 'rinnovarla'}.
+          </>
+        ) : (
+          <>
+            <strong>
+              {trial ? 'La prova gratuita' : `La licenza «${license.planName}»`} scade {license.daysLeft === 0 ? 'oggi' : license.daysLeft === 1 ? 'domani' : `tra ${license.daysLeft} giorni`}
+            </strong>{' '}
+            ({fmt(license.endsOn)}). Contatta Ricetta Quadra per {trial ? 'continuare con una licenza' : 'rinnovarla'} senza interruzioni.
+          </>
+        )}
+      </div>
+      <Link className="btn sm" href="/assistenza">
+        Contattaci
+      </Link>
+    </div>
+  )
+}
+
+/** NUOVO — licenza scaduta oltre la tolleranza (o mai attivata): blocco totale, resta l'assistenza. */
+function LicenseBlocked({ me }: { me: NonNullable<ReturnType<typeof useMe>['data']> }) {
+  const lic = me.license!
+  return (
+    <div className="card" style={{ maxWidth: 620, margin: '40px auto' }}>
+      <div className="card-body stack" style={{ textAlign: 'center', alignItems: 'center' }}>
+        <div className="license-lock" aria-hidden="true">
+          <Icon name="key" />
+        </div>
+        <h1 style={{ margin: 0 }}>{lic.status === 'none' ? 'Licenza non attiva' : lic.kind === 'trial' ? 'La prova gratuita è finita' : 'Licenza scaduta'}</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          {lic.status === 'none'
+            ? `«${me.company?.name}» non ha ancora una licenza attiva.`
+            : `La licenza di «${me.company?.name}» è scaduta e il periodo di tolleranza è terminato.`}{' '}
+          I tuoi dati sono al sicuro: torneranno disponibili appena la licenza verrà {lic.status === 'none' ? 'attivata' : 'rinnovata'}.
+        </p>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Link className="btn primary" href="/assistenza">
+            Contatta Ricetta Quadra
+          </Link>
+        </div>
+        {me.companies.length > 1 ? <p className="small faint" style={{ margin: 0 }}>Puoi passare a un'altra azienda dal menu in alto a destra.</p> : null}
+      </div>
+    </div>
+  )
+}
+
+/** NUOVO — pagina di un servizio non incluso nella licenza. */
+function NotIncluded({ module }: { module: string }) {
+  return (
+    <div className="card" style={{ maxWidth: 620, margin: '40px auto' }}>
+      <div className="card-body stack" style={{ textAlign: 'center', alignItems: 'center' }}>
+        <div className="license-lock" aria-hidden="true">
+          <Icon name="key" />
+        </div>
+        <h1 style={{ margin: 0 }}>«{MODULE_LABELS[module] ?? module}» non è incluso</h1>
+        <p className="muted" style={{ margin: 0 }}>Questo servizio non fa parte della licenza della tua azienda. Contatta Ricetta Quadra per aggiungerlo.</p>
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn primary" href="/assistenza">
+            Contattaci
+          </Link>
+          <Link className="btn" href="/">
+            Torna all'inizio
+          </Link>
+        </div>
       </div>
     </div>
   )

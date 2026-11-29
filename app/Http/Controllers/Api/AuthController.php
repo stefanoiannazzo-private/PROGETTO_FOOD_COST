@@ -61,6 +61,11 @@ final class AuthController extends Controller
             'serviceDevice' => $auth?->serviceDevice ?? false,
             // NUOVO: guida del primo accesso già vista (completata o chiusa)
             'tourDone' => DB::table('users')->where('id', $userId)->value('tour_completed_at') !== null,
+            // NUOVO: licenza dell'azienda attiva (servizi inclusi e scadenza); in «Assisti» tutto incluso
+            'license' => $auth?->company ? ($auth->assist
+                ? [...\App\Services\Licensing::state($auth->companyId()), 'assistAll' => true, 'modules' => \App\Support\Modules::keys()]
+                : \App\Services\Licensing::state($auth->companyId())) : null,
+            'modules' => \App\Support\Modules::catalog(),
         ];
     }
 

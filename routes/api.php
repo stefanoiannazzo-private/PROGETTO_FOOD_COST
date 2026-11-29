@@ -271,3 +271,17 @@ Route::prefix('platform')->group(function () {
     Route::post('/signup-requests/{id}/approve', [\App\Http\Controllers\Api\SignupRequestController::class, 'approve']);
     Route::post('/signup-requests/{id}/reject', [\App\Http\Controllers\Api\SignupRequestController::class, 'reject']);
 });
+
+// NUOVO — licenze: modelli, licenze delle aziende, incassi (superadmin) e licenza dell'azienda (titolare)
+Route::get('/license', [\App\Http\Controllers\Api\LicenseController::class, 'mine']);
+Route::get('/platform/licenses/plans', [\App\Http\Controllers\Api\LicenseController::class, 'plans']);
+Route::post('/platform/licenses/plans', [\App\Http\Controllers\Api\LicenseController::class, 'storePlan']);
+Route::put('/platform/licenses/plans/{id}', [\App\Http\Controllers\Api\LicenseController::class, 'updatePlan']);
+Route::put('/platform/licenses/settings', [\App\Http\Controllers\Api\LicenseController::class, 'settings']);
+Route::get('/platform/licenses/payments', [\App\Http\Controllers\Api\LicenseController::class, 'payments']);
+Route::put('/platform/licenses/{id}', [\App\Http\Controllers\Api\LicenseController::class, 'update']);
+Route::post('/platform/licenses/{id}/renew', [\App\Http\Controllers\Api\LicenseController::class, 'renew']);
+Route::post('/platform/licenses/{id}/cancel', [\App\Http\Controllers\Api\LicenseController::class, 'cancel']);
+Route::get('/platform/companies/{id}/licenses', [\App\Http\Controllers\Api\LicenseController::class, 'company']);
+Route::post('/platform/companies/{id}/licenses', [\App\Http\Controllers\Api\LicenseController::class, 'assign']);
+Route::put('/platform/companies/{id}/license-grace', [\App\Http\Controllers\Api\LicenseController::class, 'companyGrace']);
