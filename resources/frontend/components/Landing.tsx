@@ -29,25 +29,25 @@ const SERVICES: Record<string, { title: string; text: string; points: string[]; 
     title: 'Quanto ti costa davvero ogni piatto',
     text: 'Ricette con ingredienti, preparazioni, cotture e tempi di lavoro. Il costo si aggiorna da solo quando cambia un prezzo.',
     points: ['Fatture XML e listini dei fornitori: prezzi aggiornati da soli', 'Energia di forni e fornelli, costo del personale al minuto', 'Avvisi quando un prezzo cambia e storico dei prezzi'],
-    img: '/landing/foodcost.jpg',
+    img: '/app/landing/foodcost.jpg',
   },
   profitability: {
     title: 'Quanti piatti per andare in pari',
     text: 'Inserisci affitto, utenze e stipendi: ti diciamo quante margherite devi vendere a settimana e quanto guadagni su ognuna.',
     points: ['Prezzo di vendita, food cost % e margine per piatto', 'Pareggio settimanale con i giorni di chiusura', 'Con gli ordini: «sei a N piatti dal pareggio» in tempo reale'],
-    img: '/landing/redditivita.jpg',
+    img: '/app/landing/redditivita.jpg',
   },
   orders: {
     title: 'Dalla sala alla cucina, senza foglietti',
     text: 'Il cameriere prende l’ordine dal telefono o dal tablet con il suo PIN; la comanda arriva in cucina o al bancone con un allarme che non si perde.',
     points: ['Portate, «VIA», note, unione dei tavoli (5 + 6 → 5-6)', 'Menu digitale con il QR sul tavolo', 'Preconto e chiusura del tavolo'],
-    img: '/landing/sala.jpg',
+    img: '/app/landing/sala.jpg',
   },
   sales: {
     title: 'Cosa vendi, quando e a quanto',
     text: 'Incassi, coperti, piatti più venduti, ore di punta, tempi di cucina e di permanenza al tavolo.',
     points: ['Guadagno vero per piatto venduto', 'Giorni e fasce orarie più forti', 'Andamento per cameriere e per sezione del menu'],
-    img: '/landing/statistiche.jpg',
+    img: '/app/landing/statistiche.jpg',
   },
 }
 
@@ -121,7 +121,7 @@ export function Landing() {
           </div>
           <div className="lp-callout">
             <div className="lp-shot tilt">
-              <img src="/landing/redditivita.jpg" alt="Redditività: quanti piatti mancano al pareggio della settimana" width={1400} height={984} />
+              <img src="/app/landing/redditivita.jpg" alt="Redditività: quanti piatti mancano al pareggio della settimana" width={1400} height={984} />
             </div>
             <div className="lp-bubble">
               <strong>Sei a 56 pizze</strong>dal pareggio di questa settimana
