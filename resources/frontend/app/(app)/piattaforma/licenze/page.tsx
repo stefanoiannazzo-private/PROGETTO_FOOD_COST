@@ -4,7 +4,7 @@
  * NUOVO — Console → Licenze: modelli (durata, servizi, prezzo, visibili nella landing) e tolleranza generale dopo la scadenza.
  */
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { euro } from '@/lib/num'
 import { PageHead } from '@/components/AppShell'
@@ -63,6 +63,7 @@ export default function LicensesPage() {
               </select>
             </div>
           </div>
+          <SiteSettings />
           <div className="plan-grid">
             {d.data.map((p) => (
               <div key={p.id} className={`card plan-card ${p.isActive ? '' : 'off'}`}>
@@ -224,6 +225,115 @@ function PlanEditor({ plan, modules, onClose }: { plan: Plan | null; modules: Mo
           <input type="checkbox" checked={v.isActive} onChange={(e) => setV({ ...v, isActive: e.target.checked })} /> Attivo (assegnabile alle aziende)
         </label>
         {error && !Object.keys(errors).length ? <div className="alert err">{error}</div> : null}
+      </div>
+    </Drawer>
+  )
+}
+
+/** NUOVO — landing e registrazione automatica: interruttore, testi legali, dati del piè di pagina. */
+function SiteSettings() {
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['platform', 'site-settings'], queryFn: () => api.get<{ signupOpen: boolean; effectiveOpen: boolean; footer: string; privacy: string; terms: string }>('/platform/site-settings') })
+  const [edit, setEdit] = useState<null | 'privacy' | 'terms'>(null)
+  const [footer, setFooter] = useState<string | null>(null)
+  const d = q.data
+  if (!d) return null
+  const save = async (body: Record<string, unknown>, msg: string) => {
+    try {
+      await api.put('/platform/site-settings', body)
+      await q.refetch()
+      toast(msg)
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    }
+  }
+  const missing = [!d.privacy.trim() ? 'informativa privacy' : '', !d.terms.trim() ? 'condizioni d’uso' : ''].filter(Boolean)
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Landing e registrazione</h2>
+        <a className="btn sm" href="/scopri" target="_blank" rel="noreferrer">
+          Apri la landing
+        </a>
+      </div>
+      <div className="card-body stack">
+        <label className="checkbox" style={{ alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={d.signupOpen} disabled={!d.signupOpen && missing.length > 0} onChange={(e) => void save({ signupOpen: e.target.checked }, e.target.checked ? 'Registrazione automatica aperta.' : 'Registrazione automatica chiusa.')} />
+          <span>
+            <strong>Registrazione automatica alla prova gratuita</strong>
+            <span className="small muted" style={{ display: 'block' }}>
+              {d.effectiveOpen
+                ? 'Aperta: dalla landing il ristoratore crea l’account, conferma l’email e la prova parte da sola. Ricevi un’email per ogni nuova prova.'
+                : missing.length
+                  ? `Chiusa: per aprirla servono i testi di ${missing.join(' e ')}. Intanto «Prova gratis» porta alla richiesta di attivazione, che approvi tu.`
+                  : 'Chiusa: «Prova gratis» porta alla richiesta di attivazione, che approvi tu.'}
+            </span>
+          </span>
+        </label>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn sm" onClick={() => setEdit('privacy')}>
+            <Icon name="edit" /> Informativa privacy {d.privacy.trim() ? '' : '(da scrivere)'}
+          </button>
+          <button className="btn sm" onClick={() => setEdit('terms')}>
+            <Icon name="edit" /> Condizioni d’uso {d.terms.trim() ? '' : '(da scrivere)'}
+          </button>
+        </div>
+        <Field label="Dati nel piè di pagina" htmlFor="site-footer" hint="Ragione sociale, sede, partita IVA: compaiono in fondo alla landing e alle pagine legali.">
+          <div className="row" style={{ gap: 8 }}>
+            <input id="site-footer" className="input" maxLength={500} value={footer ?? d.footer} placeholder="es. Ricetta Quadra srl · via Roma 1, Bari · P.IVA 01234567890" onChange={(e) => setFooter(e.target.value)} />
+            <button className="btn sm" disabled={footer === null || footer === d.footer} onClick={() => void save({ footer: footer ?? '' }, 'Piè di pagina salvato.').then(() => setFooter(null))}>
+              Salva
+            </button>
+          </div>
+        </Field>
+      </div>
+      {edit ? (
+        <LegalEditor
+          title={edit === 'privacy' ? 'Informativa privacy' : 'Condizioni d’uso'}
+          value={edit === 'privacy' ? d.privacy : d.terms}
+          onClose={() => setEdit(null)}
+          onSave={async (text) => {
+            await save(edit === 'privacy' ? { privacy: text } : { terms: text }, 'Testo salvato.')
+            setEdit(null)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function LegalEditor({ title, value, onClose, onSave }: { title: string; value: string; onClose: () => void; onSave: (t: string) => Promise<void> }) {
+  const [t, setT] = useState(value)
+  const [busy, setBusy] = useState(false)
+  return (
+    <Drawer
+      wide
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Annulla
+          </button>
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              await onSave(t)
+              setBusy(false)
+            }}
+          >
+            Salva
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <p className="small muted" style={{ margin: 0 }}>
+          Testo semplice: gli a capo restano come li scrivi. È pubblicato su {title === 'Informativa privacy' ? '/privacy' : '/condizioni'} e collegato al modulo di registrazione. Fallo verificare da un legale prima di aprire la registrazione.
+        </p>
+        <textarea className="input" style={{ minHeight: 480, fontFamily: 'inherit' }} value={t} onChange={(e) => setT(e.target.value)} />
       </div>
     </Drawer>
   )

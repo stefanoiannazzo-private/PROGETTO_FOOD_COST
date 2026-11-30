@@ -100,6 +100,8 @@ class SignupRequestController extends Controller
             'adminName' => S::string()->trim()->min(2, 'Indica il nome dell’amministratore.')->max(120)->optional(),
             'adminEmail' => S::string()->trim()->toLowerCase()->refine(fn ($v) => filter_var($v, FILTER_VALIDATE_EMAIL) !== false, 'Email non valida.')->optional(),
             'sendEmail' => S::bool()->default(true),
+            // NUOVO: licenza con cui parte l'azienda (vuota = prova gratuita)
+            'planId' => S::uuid()->nullable()->optional(),
         ]));
         $promoter = $r->promoter_id ? DB::table('promoters')->where('id', $r->promoter_id)->first() : null;
 
@@ -109,6 +111,7 @@ class SignupRequestController extends Controller
             fn (string $companyId) => DB::table('signup_requests')->where('id', $r->id)->update([
                 'status' => 'approved', 'company_id' => $companyId, 'handled_at' => Clock::now(), 'handled_by' => $auth->userId(),
             ]),
+            $body['planId'] ?? null,
         );
         Audit::log($out['id'], $auth->userId(), 'signup_request', $r->id, 'approved', ['email' => $r->email]);
 

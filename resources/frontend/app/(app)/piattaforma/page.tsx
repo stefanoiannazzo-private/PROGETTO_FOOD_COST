@@ -462,13 +462,16 @@ function SignupRequests() {
   const [busy, setBusy] = useState<string | null>(null)
   const [approved, setApproved] = useState<{ name: string; link: string; email: string; mailed: boolean } | null>(null)
   const q = useQuery({ queryKey: ['platform', 'signup-requests'], queryFn: () => api.get<{ data: SignupRequest[]; pending: number }>('/platform/signup-requests') })
+  // NUOVO: licenza con cui parte l'azienda approvata (vuota = prova gratuita)
+  const plans = usePlans()
+  const [planFor, setPlanFor] = useState<Record<string, string>>({})
   if (!q.data || (q.data.data.length === 0 && !approved)) return null
   const act = async (r: SignupRequest, what: 'approve' | 'reject') => {
     if (what === 'reject' && !window.confirm(`Rifiutare la richiesta di ${r.businessName}?`)) return
     setBusy(r.id)
     try {
       if (what === 'approve') {
-        const out = await api.post<{ name: string; invitation: { inviteLink: string; email: string; mail?: string } }>(`/platform/signup-requests/${r.id}/approve`, { sendEmail: true })
+        const out = await api.post<{ name: string; invitation: { inviteLink: string; email: string; mail?: string } }>(`/platform/signup-requests/${r.id}/approve`, { sendEmail: true, planId: planFor[r.id] || null })
         setApproved({ name: out.name, link: out.invitation.inviteLink, email: out.invitation.email, mailed: out.invitation.mail === 'sent' })
       } else {
         await api.post(`/platform/signup-requests/${r.id}/reject`, {})
@@ -525,7 +528,17 @@ function SignupRequests() {
                   <td className="small">{r.promoter ? <><span className="badge mono">{r.promoter.code}</span><div className="faint">{r.promoter.name}</div></> : <span className="faint">nessuno</span>}</td>
                   <td className="small faint">{dateTime(r.createdAt)}</td>
                   <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                    <button className="btn primary sm" disabled={busy === r.id} onClick={() => void act(r, 'approve')} title="Crea l’azienda e invia l’invito all’indirizzo indicato">
+                    <select className="input" style={{ width: 190, display: 'inline-block', marginRight: 6, height: 32 }} aria-label="Licenza" value={planFor[r.id] ?? ''} onChange={(e) => setPlanFor({ ...planFor, [r.id]: e.target.value })}>
+                      <option value="">Prova gratuita</option>
+                      {(plans.data?.data ?? [])
+                        .filter((p) => p.isActive && p.kind !== 'trial')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {durationLabel(p)}
+                          </option>
+                        ))}
+                    </select>
+                    <button className="btn primary sm" disabled={busy === r.id} onClick={() => void act(r, 'approve')} title="Crea l’azienda con la licenza scelta e invia l’invito all’indirizzo indicato">
                       {busy === r.id ? <span className="spinner" /> : null} Approva
                     </button>{' '}
                     <button className="btn ghost sm" disabled={busy === r.id} onClick={() => void act(r, 'reject')}>

@@ -285,3 +285,11 @@ Route::post('/platform/licenses/{id}/cancel', [\App\Http\Controllers\Api\License
 Route::get('/platform/companies/{id}/licenses', [\App\Http\Controllers\Api\LicenseController::class, 'company']);
 Route::post('/platform/companies/{id}/licenses', [\App\Http\Controllers\Api\LicenseController::class, 'assign']);
 Route::put('/platform/companies/{id}/license-grace', [\App\Http\Controllers\Api\LicenseController::class, 'companyGrace']);
+
+// NUOVO — sito pubblico (landing, testi legali, registrazione alla prova) e sue impostazioni
+Route::get('/public/site', [\App\Http\Controllers\Api\PublicSiteController::class, 'site']);
+Route::get('/public/legal/{page}', [\App\Http\Controllers\Api\PublicSiteController::class, 'legal']);
+Route::post('/public/signup', [\App\Http\Controllers\Api\PublicSiteController::class, 'signup']);
+Route::post('/public/signup/confirm', [\App\Http\Controllers\Api\PublicSiteController::class, 'confirm']);
+Route::get('/platform/site-settings', [\App\Http\Controllers\Api\PublicSiteController::class, 'settings']);
+Route::put('/platform/site-settings', [\App\Http\Controllers\Api\PublicSiteController::class, 'saveSettings']);

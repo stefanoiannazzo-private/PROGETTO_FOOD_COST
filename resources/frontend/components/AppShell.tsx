@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
+import { Landing } from '@/components/Landing'
 import { hasModule, moduleForPath, MODULE_LABELS } from '@/lib/modules'
 import { useMe, useSwitchCompany, type License } from '@/lib/session'
 import { Icon, Skeleton } from './ui'
@@ -120,6 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onUnauth = () => {
+      if (pathname === '/') return // sulla home senza accesso si vede la landing
       qc.clear()
       router.replace(`/accedi?next=${encodeURIComponent(pathname)}`)
     }
@@ -134,14 +136,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => setMenuOpen(false), [pathname])
 
+  // NUOVO: chi non ha fatto l'accesso e apre la home vede la landing pubblica (non viene mandato all'accesso)
+  const showLanding = pathname === '/' && error instanceof ApiError && error.status === 401
   useEffect(() => {
-    if (error instanceof ApiError && error.status === 401) router.replace(`/accedi?next=${encodeURIComponent(pathname)}`)
+    if (error instanceof ApiError && error.status === 401 && pathname !== '/') router.replace(`/accedi?next=${encodeURIComponent(pathname)}`)
   }, [error, router, pathname])
 
   // NUOVO: il superadmin senza aziende proprie lavora dalla console della piattaforma
   useEffect(() => {
     if (me?.user?.isPlatformAdmin && !me.company && me.companies.length === 0 && !pathname.startsWith('/piattaforma')) router.replace('/piattaforma')
   }, [me, pathname, router])
+
+  if (showLanding) return <Landing />
 
   if (isLoading || !me?.user) {
     return (
