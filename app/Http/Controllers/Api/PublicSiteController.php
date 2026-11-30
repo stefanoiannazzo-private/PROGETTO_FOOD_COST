@@ -163,7 +163,7 @@ class PublicSiteController extends Controller
             $userId = (string) Str::uuid();
             $companyId = (string) Str::uuid();
             DB::table('users')->insert(['id' => $userId, 'email' => $r->email, 'name' => $r->contact_name, 'password_hash' => $r->password_hash, 'created_at' => Clock::now()]);
-            DB::table('companies')->insert(['id' => $companyId, 'name' => $r->business_name, 'created_at' => Clock::now()]);
+            DB::table('companies')->insert(['id' => $companyId, 'name' => $r->business_name, 'created_at' => Clock::now(), ...array_filter(['phone' => $r->phone ? trim((string) $r->phone) : null, 'city' => $r->city ? trim((string) $r->city) : null])]);
             DB::table('memberships')->insert(['id' => (string) Str::uuid(), 'company_id' => $companyId, 'user_id' => $userId, 'role' => 'admin', 'extra_permissions' => '[]', 'is_active' => 1, 'created_at' => Clock::now()]);
             $trial = Licensing::trialPlanId();
             if ($trial) {

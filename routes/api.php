@@ -123,6 +123,7 @@ Route::post('/users/invitations', [UserController::class, 'invite']);
 Route::delete('/users/invitations/{id}', [UserController::class, 'deleteInvitation']);
 Route::patch('/users/{id}', [UserController::class, 'update']);
 Route::post('/companies', [CompanyController::class, 'store']);
+Route::get('/companies/current', [CompanyController::class, 'current']);
 Route::patch('/companies/current', [CompanyController::class, 'updateCurrent']);
 
 // Ingredienti
@@ -249,6 +250,7 @@ Route::prefix('platform')->group(function () {
     Route::get('/overview', [PlatformController::class, 'overview']);
     Route::get('/companies', [PlatformController::class, 'companies']);
     Route::post('/companies', [PlatformController::class, 'createCompany']);
+    Route::get('/companies/{id}', [PlatformController::class, 'company']);
     Route::patch('/companies/{id}', [PlatformController::class, 'updateCompany']);
     Route::post('/invitations/{id}/send', [PlatformController::class, 'sendInvitation']);
     Route::post('/invitations/{id}/renew', [PlatformController::class, 'renewInvitation']);

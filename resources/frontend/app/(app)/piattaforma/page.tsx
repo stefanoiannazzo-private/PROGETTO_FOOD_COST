@@ -10,6 +10,7 @@ import { dateTime, num } from '@/lib/num'
 import { useSwitchCompany } from '@/lib/session'
 import type { Company } from '@/lib/platform'
 import { PageHead } from '@/components/AppShell'
+import { CompanyCardDrawer } from '@/components/CompanyProfile'
 import { CompanyLicenseDrawer, LicenseBadge, usePlans, durationLabel } from '@/components/LicenseAdmin'
 import { Drawer, Empty, ErrorBox, errorMessage, Field, fieldErrors, Icon, Skeleton, useToast } from '@/components/ui'
 
@@ -37,6 +38,7 @@ export default function PlatformPage() {
   const [archived, setArchived] = useState(false)
   const [promoFor, setPromoFor] = useState<Company | null>(null)
   const [licenseFor, setLicenseFor] = useState<string | null>(null)
+  const [cardFor, setCardFor] = useState<string | null>(null) // NUOVO: scheda azienda (D38)
   const ov = useQuery({ queryKey: ['platform', 'overview'], queryFn: () => api.get<Overview>('/platform/overview') })
   const q = useQuery({ queryKey: ['platform', 'companies'], queryFn: () => api.get<{ data: Company[] }>('/platform/companies') })
   const rows = (q.data?.data ?? []).filter((c) => c.archived === archived)
@@ -117,7 +119,11 @@ export default function PlatformPage() {
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id}>
-                    <td style={{ fontWeight: 600 }}>{c.name}</td>
+                    <td>
+                      <button type="button" className="cell-link" onClick={() => setCardFor(c.id)} title="Apri la scheda azienda">
+                        {c.name}
+                      </button>
+                    </td>
                     <td className="small">
                       {c.admins.map((a) => (
                         <div key={a.email}>
@@ -224,6 +230,7 @@ export default function PlatformPage() {
       </div>
       {creating ? <CreateCompany onClose={() => setCreating(false)} /> : null}
       {promoFor ? <EditPromo company={promoFor} onClose={() => setPromoFor(null)} /> : null}
+      {cardFor ? <CompanyCardDrawer companyId={cardFor} onClose={() => setCardFor(null)} /> : null}
       {licenseFor ? <CompanyLicenseDrawer companyId={licenseFor} onClose={() => setLicenseFor(null)} /> : null}
       {renewed ? (
         <Drawer
@@ -244,7 +251,7 @@ export default function PlatformPage() {
 
 function CreateCompany({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
-  const [v, setV] = useState({ name: '', adminName: '', adminEmail: '', promoCode: '', planId: '' })
+  const [v, setV] = useState({ name: '', phone: '', city: '', adminName: '', adminEmail: '', promoCode: '', planId: '' })
   // NUOVO: licenza dell'azienda (predefinita: la prova gratuita)
   const plans = usePlans()
   const planOptions = (plans.data?.data ?? []).filter((p) => p.isActive)
@@ -306,6 +313,14 @@ function CreateCompany({ onClose }: { onClose: () => void }) {
           <Field label="Nome dell’azienda" htmlFor="co-name" required error={errors.name}>
             <input id="co-name" className="input" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="es. Trattoria da Mario" autoFocus />
           </Field>
+          <div className="grid-2">
+            <Field label="Telefono del locale" htmlFor="co-phone" error={errors.phone}>
+              <input id="co-phone" type="tel" className="input" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
+            </Field>
+            <Field label="Città" htmlFor="co-city" error={errors.city}>
+              <input id="co-city" className="input" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
+            </Field>
+          </div>
           <div className="section-title">Amministratore dell’azienda</div>
           <p className="small muted">Riceve un link per impostare la password e gestire utenti, ricette e costi della propria azienda. Dopo la creazione ti mostriamo il link: decidi tu se copiarlo o inviarlo per email.</p>
           <div className="grid-2">

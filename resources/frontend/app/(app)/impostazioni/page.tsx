@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { date, euro } from '@/lib/num'
 import type { License } from '@/lib/session'
 import { PageHead } from '@/components/AppShell'
+import { LocaleDataCard } from '@/components/CompanyProfile'
 import { errorMessage, Field, fieldErrors, useToast, PasswordInput } from '@/components/ui'
 
 export default function SettingsPage() {
@@ -15,7 +16,6 @@ export default function SettingsPage() {
   const can = useCan()
   const qc = useQueryClient()
   const toast = useToast()
-  const [company, setCompany] = useState(me?.company?.name ?? '')
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [newCompany, setNewCompany] = useState('')
@@ -35,29 +35,8 @@ export default function SettingsPage() {
             <p>Il “Costo di produzione” somma ingredienti, energia e manodopera configurati; non comprende costi generali, ammortamenti o margini.</p>
           </div>
         </div>
-        {can('users.manage') ? (
-          <form
-            className="card"
-            onSubmit={async (e) => {
-              e.preventDefault()
-              try {
-                await api.patch('/companies/current', { name: company })
-                await qc.invalidateQueries({ queryKey: ['me'] })
-                toast('Nome azienda aggiornato.')
-              } catch (err) {
-                toast(errorMessage(err), 'err')
-              }
-            }}
-          >
-            <div className="card-head">
-              <h2>Azienda</h2>
-            </div>
-            <div className="card-body row">
-              <input className="input grow" value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Nome azienda" />
-              <button className="btn primary">Salva</button>
-            </div>
-          </form>
-        ) : null}
+        {/* NUOVO: dati del locale, modificabili dal titolare (D38) */}
+        {can('users.manage') && me?.company ? <LocaleDataCard /> : null}
         <form
           className="card"
           onSubmit={async (e) => {

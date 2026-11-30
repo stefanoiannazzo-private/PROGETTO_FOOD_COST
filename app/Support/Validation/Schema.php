@@ -98,6 +98,11 @@ final class Schema
         return $this->with(fn ($v) => is_string($v) ? mb_strtolower($v) : $v);
     }
 
+    public function toUpperCase(): self
+    {
+        return $this->with(fn ($v) => is_string($v) ? mb_strtoupper($v) : $v);
+    }
+
     public function min(int $n, ?string $message = null): self
     {
         return $this->with(function ($v, $path, Issues $issues) use ($n, $message) {

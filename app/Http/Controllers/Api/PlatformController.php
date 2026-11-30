@@ -102,19 +102,20 @@ final class PlatformController extends Controller
             'sendEmail' => S::bool()->default(false),
             'promoCode' => S::string()->trim()->max(40)->nullable()->optional(),
             'planId' => S::uuid()->nullable()->optional(),
+            ...\App\Support\CompanyProfile::rules(), // NUOVO: anagrafica del locale (D38)
         ]));
         // NUOVO: codice promo del promotore che ha presentato il cliente (facoltativo)
         $promoter = ($body['promoCode'] ?? '') !== '' ? Promoters::require($body['promoCode']) : null;
 
-        return self::makeCompany($auth, $body['name'], $body['adminName'], $body['adminEmail'], $body['sendEmail'], $promoter, 'platform', null, $body['planId'] ?? null);
+        return self::makeCompany($auth, $body['name'], $body['adminName'], $body['adminEmail'], $body['sendEmail'], $promoter, 'platform', null, $body['planId'] ?? null, \App\Support\CompanyProfile::toDb($body));
     }
 
     /** Crea l'azienda con l'invito del suo amministratore (usata anche per approvare le richieste di attivazione). */
-    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null, ?string $planId = null): array
+    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null, ?string $planId = null, array $profile = []): array
     {
-        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after, $planId) {
+        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after, $planId, $profile) {
             $id = (string) Str::uuid();
-            DB::table('companies')->insert(['id' => $id, 'name' => $name, 'created_at' => Clock::now()]);
+            DB::table('companies')->insert(['id' => $id, 'name' => $name, 'created_at' => Clock::now(), ...$profile]);
             // NUOVO: licenza scelta dal superadmin, altrimenti la prova gratuita
             $planId ??= \App\Services\Licensing::trialPlanId();
             if ($planId) {
@@ -187,6 +188,50 @@ final class PlatformController extends Controller
         return $inv;
     }
 
+    /** NUOVO — scheda azienda (D38): anagrafica, amministratori, licenza e provenienza. Nessun dato operativo del cliente. */
+    public function company(Request $req, string $id): array
+    {
+        $this->requirePlatformAdmin($req);
+        $id = $this->uuid($id);
+        $c = DB::table('companies')->where('id', $id)->first();
+        if (! $c) {
+            throw AppError::notFound('Azienda');
+        }
+        $admins = DB::table('memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
+            ->where('m.company_id', $id)->where('m.role', 'admin')->where('m.is_active', 1)->where('u.is_platform_admin', 0)
+            ->orderBy('u.name')->get(['u.name', 'u.email', 'u.last_login_at']);
+        $pending = DB::table('invitations')->where('company_id', $id)->whereNull('accepted_at')->where('role', 'admin')->get(['id', 'email', 'expires_at']);
+        $req0 = DB::table('signup_requests')->where('company_id', $id)->orderBy('created_at')->first();
+        $promoter = $c->promoter_id ? DB::table('promoters')->where('id', $c->promoter_id)->first(['name', 'code']) : null;
+        $users = DB::table('memberships')->where('company_id', $id)->where('is_active', 1)->count();
+
+        return [
+            'id' => $c->id,
+            'name' => $c->name,
+            'createdAt' => Clock::iso($c->created_at),
+            'archived' => $c->archived_at !== null,
+            'profile' => \App\Support\CompanyProfile::toApi($c),
+            'profileUpdatedAt' => $c->profile_updated_at ? Clock::iso($c->profile_updated_at) : null,
+            'license' => \App\Services\Licensing::state($c->id),
+            'users' => $users,
+            'admins' => $admins->map(fn ($a) => ['name' => $a->name, 'email' => $a->email, 'lastLoginAt' => $a->last_login_at ? Clock::iso($a->last_login_at) : null])->values()->all(),
+            'pendingAdminInvitations' => $pending->map(fn ($i) => ['id' => $i->id, 'email' => $i->email, 'expired' => Clock::isPast($i->expires_at)])->values()->all(),
+            'promoter' => $promoter ? ['name' => $promoter->name, 'code' => $c->promo_code ?? $promoter->code, 'via' => $c->referred_via] : null,
+            'origin' => $req0 ? [
+                'kind' => ($req0->kind ?? 'request') === 'self' ? 'self' : 'request',
+                'at' => Clock::iso($req0->created_at),
+                'contactName' => $req0->contact_name,
+                'email' => $req0->email,
+                'phone' => $req0->phone,
+                'city' => $req0->city,
+                'message' => $req0->message,
+                'promoCode' => $req0->promo_code,
+                'marketing' => (bool) ($req0->marketing ?? false),
+                'termsAcceptedAt' => ! empty($req0->privacy_accepted_at) ? Clock::iso($req0->privacy_accepted_at) : null,
+            ] : null,
+        ];
+    }
+
     public function updateCompany(Request $req, string $id): array
     {
         $auth = $this->requirePlatformAdmin($req);
@@ -195,11 +240,16 @@ final class PlatformController extends Controller
             'name' => S::string()->trim()->min(2)->max(160)->optional(),
             'archived' => S::bool()->optional(),
             'promoCode' => S::string()->trim()->max(40)->nullable()->optional(),
+            ...\App\Support\CompanyProfile::rules(),
         ]));
         if (! DB::table('companies')->where('id', $id)->exists()) {
             throw AppError::notFound('Azienda');
         }
-        $set = [];
+        // NUOVO: anagrafica del locale (D38)
+        $set = \App\Support\CompanyProfile::toDb($body);
+        if ($set) {
+            $set['profile_updated_at'] = Clock::now();
+        }
         // NUOVO: il superadmin può assegnare, correggere o togliere il promotore
         if (array_key_exists('promoCode', $body)) {
             if (($body['promoCode'] ?? '') === '') {

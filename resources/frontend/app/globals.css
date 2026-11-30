@@ -1058,3 +1058,10 @@ span.ellipsis.topbar-company { display: inline-block; }
 .su-sent { border:1px solid var(--border); background:var(--surface); border-radius:16px; padding:22px; display:flex; gap:16px; }
 .su-ico { width:44px; height:44px; border-radius:50%; background:#e6f2ec; color:#1f6b4a; display:grid; place-items:center; font-size:22px; flex:none; }
 @media (max-width: 860px) { .su-page { grid-template-columns:1fr; } .su-side { padding:26px 22px; gap:16px; } .su-side h1 { font-size:28px; } .su-side ul { font-size:15px; gap:8px; } .su-quote { display:none; } .su-main { padding:26px 22px 40px; } }
+
+/* NUOVO — anagrafica del locale (D38) */
+.grid-3-profile { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px 16px; }
+@media (max-width: 560px) { .grid-3-profile { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .grid-3-profile > :first-child { grid-column: 1 / -1; } }
+.cc-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.cell-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--border-strong, #ccc); text-underline-offset: 3px; }
+.cell-link:hover { color: var(--accent, inherit); }

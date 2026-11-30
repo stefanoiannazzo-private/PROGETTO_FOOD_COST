@@ -112,6 +112,7 @@ class SignupRequestController extends Controller
                 'status' => 'approved', 'company_id' => $companyId, 'handled_at' => Clock::now(), 'handled_by' => $auth->userId(),
             ]),
             $body['planId'] ?? null,
+            array_filter(['phone' => $r->phone ? trim((string) $r->phone) : null, 'city' => $r->city ? trim((string) $r->city) : null]), // NUOVO: anagrafica (D38)
         );
         Audit::log($out['id'], $auth->userId(), 'signup_request', $r->id, 'approved', ['email' => $r->email]);
 

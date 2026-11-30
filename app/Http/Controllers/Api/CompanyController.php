@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Audit;
 use App\Support\AppError;
 use App\Support\Clock;
+use App\Support\CompanyProfile;
 use App\Support\Validation\S;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,12 +41,33 @@ final class CompanyController extends Controller
         });
     }
 
+    /** NUOVO — dati del locale per il titolare (D38). */
+    public function current(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'users.manage');
+        $c = DB::table('companies')->where('id', $ctx->companyId())->first();
+
+        return ['id' => $c->id, 'name' => $c->name, 'profile' => CompanyProfile::toApi($c)];
+    }
+
     public function updateCurrent(Request $req): array
     {
         $ctx = $this->requireCompany($req, 'users.manage');
-        $body = $this->parseBody($req, S::object(['name' => S::string()->trim()->min(2)->max(160)]));
-        DB::table('companies')->where('id', $ctx->companyId())->update(['name' => $body['name']]);
-        Audit::log($ctx->companyId(), $ctx->userId(), 'company', $ctx->companyId(), 'renamed', $body);
+        $body = $this->parseBody($req, S::object([
+            'name' => S::string()->trim()->min(2, 'Il nome del locale è obbligatorio.')->max(160)->optional(),
+            ...CompanyProfile::rules(),
+        ]));
+        $set = CompanyProfile::toDb($body);
+        if ($set) {
+            $set['profile_updated_at'] = Clock::now();
+        }
+        if (isset($body['name'])) {
+            $set['name'] = $body['name'];
+        }
+        if ($set) {
+            DB::table('companies')->where('id', $ctx->companyId())->update($set);
+            Audit::log($ctx->companyId(), $ctx->userId(), 'company', $ctx->companyId(), isset($body['name']) && count($set) === 1 ? 'renamed' : 'profile_updated', $body);
+        }
 
         return ['ok' => true];
     }
