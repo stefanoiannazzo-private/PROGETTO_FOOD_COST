@@ -36,14 +36,22 @@ export default function LicensesPage() {
       ) : (
         <div className="stack loose">
           <div className="card">
-            <div className="card-body row wrap" style={{ gap: 10, alignItems: 'center' }}>
-              <Icon name="alert" />
-              <span className="grow">
-                <strong>Tolleranza dopo la scadenza</strong>: per quanti giorni il portale resta in funzione (con l’avviso) dopo che una licenza o la prova è scaduta. Poi si blocca del tutto. Puoi cambiarla per singola azienda.
-              </span>
+            {/* NUOVO: titolo, spiegazione e scelta uno sotto l'altro (leggibile anche su smartphone) */}
+            <div className="card-body stack">
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <Icon name="alert" />
+                <strong>Tolleranza dopo la scadenza</strong>
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>
+                Per quanti giorni il portale resta in funzione (con l’avviso) dopo che una licenza o la prova è scaduta. Poi si blocca del tutto. Puoi cambiarla per singola azienda.
+              </p>
+              <label className="small" htmlFor="grace-days" style={{ fontWeight: 600 }}>
+                Giorni di tolleranza
+              </label>
               <select
+                id="grace-days"
                 className="input"
-                style={{ width: 170 }}
+                style={{ width: '100%', maxWidth: 240 }}
                 value={String(d.graceDays)}
                 onChange={async (e) => {
                   try {
