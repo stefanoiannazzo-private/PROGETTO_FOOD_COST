@@ -1,7 +1,8 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { StarMark } from './Favorite'
 import { useDebounced } from './ui'
 
 export interface PickerOption {
@@ -10,6 +11,10 @@ export interface PickerOption {
   sub?: string
   right?: ReactNode
   disabled?: boolean
+  /** NUOVO (D39): intestazione del gruppo (mostrata quando cambia), stellina, seconda riga */
+  group?: string
+  favorite?: boolean
+  detail?: string
   /** dati aggiuntivi a disposizione di chi seleziona */
   [extra: string]: unknown
 }
@@ -111,23 +116,35 @@ export function AsyncPicker({
           {isFetching && options.length === 0 ? <div className="picker-item faint">Ricerca…</div> : null}
           {!isFetching && options.length === 0 ? <div className="picker-item faint">Nessun risultato</div> : null}
           {options.map((o, i) => (
+            <Fragment key={o.id}>
+            {o.group && o.group !== options[i - 1]?.group ? (
+              <div className="picker-group" role="presentation">
+                {o.group}
+              </div>
+            ) : null}
             <div
-              key={o.id}
               role="option"
               aria-selected={i === active}
               aria-disabled={o.disabled}
-              className="picker-item"
+              className={`picker-item${o.favorite ? ' fav' : ''}`}
               style={o.disabled ? { opacity: 0.5 } : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(i)}
             >
               <span className="grow">
+                {o.favorite ? (
+                  <>
+                    <StarMark on size={14} />{' '}
+                  </>
+                ) : null}
                 {o.label}
                 {o.sub ? <span className="faint"> · {o.sub}</span> : null}
+                {o.detail ? <span className="picker-detail">{o.detail}</span> : null}
               </span>
-              {o.right ? <span className="faint">{o.right}</span> : null}
+              {o.right ? <span className="faint" style={{ whiteSpace: 'nowrap' }}>{o.right}</span> : null}
             </div>
+            </Fragment>
           ))}
           {onCreate ? (
             <div

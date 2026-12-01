@@ -142,6 +142,7 @@ Route::patch('/ingredients/{id}', [IngredientController::class, 'update']);
 Route::post('/ingredients/{id}/prices', [IngredientController::class, 'addPrice']);
 Route::post('/ingredients/{id}/prices/align', [IngredientController::class, 'alignPrices']);
 Route::delete('/ingredients/{id}/prices/{priceId}', [IngredientController::class, 'deletePrice']);
+Route::put('/ingredients/{id}/favorite', [IngredientController::class, 'favorite']);
 Route::post('/ingredients/{id}/archive', [IngredientController::class, 'archive']);
 Route::post('/ingredients/{id}/restore', [IngredientController::class, 'restore']);
 Route::delete('/ingredients/{id}', [IngredientController::class, 'destroy']);

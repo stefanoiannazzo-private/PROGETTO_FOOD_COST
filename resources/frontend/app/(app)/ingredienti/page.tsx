@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { date, euro, euroPer, num } from '@/lib/num'
 import { useCan } from '@/lib/session'
+import { FavoriteStar } from '@/components/Favorite'
 import { PageHead } from '@/components/AppShell'
 import { DataTable, useList, useListState, type Column } from '@/components/DataTable'
 import { CreateIngredientDrawer } from '@/components/IngredientForm'
@@ -28,6 +29,7 @@ interface Row {
   archived: boolean
   /** NUOVO: a pezzi senza peso → in ricetta si dosa solo a pezzi */
   needsWeight?: boolean
+  favorite?: boolean
   nonFood?: boolean
   price: { status: 'ok' | 'zero' | 'missing'; packagePrice: string | null; validFrom: string | null; unitPrice: string | null; baseUnit: string } | null
 }
@@ -54,6 +56,8 @@ export default function IngredientsPage() {
       sortable: true,
       render: (r) => (
         <>
+          {/* NUOVO (D39): stellina dei preferiti */}
+          <FavoriteStar id={r.id} name={r.name} on={!!r.favorite} canEdit={can('ingredients.manage')} />
           <Link href={`/ingredienti/${r.id}`} className="link">
             {r.name}
           </Link>{' '}
@@ -166,6 +170,10 @@ export default function IngredientsPage() {
             <select className="input" value={state.filters.weight ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, weight: e.target.value } })} aria-label="Peso">
               <option value="all">Con e senza peso</option>
               <option value="missing">Manca il peso del pezzo</option>
+            </select>
+            <select className="input" value={state.filters.favorite ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, favorite: e.target.value } })} aria-label="Preferiti">
+              <option value="all">Preferiti e non</option>
+              <option value="1">Solo preferiti</option>
             </select>
             <select className="input" value={state.filters.archived ?? '0'} onChange={(e) => update({ filters: { ...state.filters, archived: e.target.value } })} aria-label="Archiviati">
               <option value="0">Attivi</option>

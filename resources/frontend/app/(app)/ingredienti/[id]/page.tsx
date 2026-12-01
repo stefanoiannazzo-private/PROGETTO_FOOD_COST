@@ -9,6 +9,7 @@ import { api, type AffectedRecipe } from '@/lib/api'
 import { date, dateTime, euro, euroPer, num, todayIso } from '@/lib/num'
 import { useCan } from '@/lib/session'
 import { PageHead } from '@/components/AppShell'
+import { FavoriteStar } from '@/components/Favorite'
 import { ChangesNotice, type Change } from '@/components/ChangeAlerts'
 import { PriceHistory } from '@/components/PriceHistory'
 import { AgentSelect, BuyBlock, inferMode, IngredientFields, ingredientPayload, packageOf, validateIngredient, type BuyMode, type IngredientFormValue, useCategorySettings } from '@/components/IngredientForm'
@@ -41,6 +42,7 @@ interface Detail extends Omit<IngredientFormValue, 'code' | 'mode'> {
   archived: boolean
   lockVersion: number
   nonFoodOverride: boolean | null
+  favorite?: boolean
   categoryNonFood: boolean
   priceVisible: boolean
   currentPrice: (Price & { unitPrice: string }) | null
@@ -190,7 +192,13 @@ export default function IngredientDetailPage() {
   return (
     <>
       <PageHead
-        title={d.name}
+        title={
+          <>
+            {/* NUOVO (D39) */}
+            <FavoriteStar id={d.id} name={d.name} on={!!d.favorite} canEdit={can('ingredients.manage')} size={24} />
+            {d.name}
+          </>
+        }
         sub={
           <span className="row">
             <span className="mono">{d.code}</span>

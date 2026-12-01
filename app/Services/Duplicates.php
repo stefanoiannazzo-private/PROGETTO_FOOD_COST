@@ -196,6 +196,10 @@ final class Duplicates
             ]);
             Audit::log($cid, $userId, 'ingredient', $id, 'merged', ['into' => $keep->code]);
         }
+        // NUOVO (D39): se uno dei prodotti uniti era preferito, lo diventa quello tenuto
+        if (collect($mergeIds)->contains(fn ($id) => (bool) ($all[$id]->favorite ?? false))) {
+            DB::table('ingredients')->where('id', $keepId)->update(['favorite' => 1]);
+        }
         Audit::log($cid, $userId, 'ingredient', $keepId, 'merged_from', ['codes' => array_values(array_map(fn ($id) => $all[$id]->code, $mergeIds))]);
 
         return ['prices' => $moved, 'recipes' => $recipes];

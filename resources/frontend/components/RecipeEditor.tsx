@@ -8,7 +8,7 @@ import { api, ApiError, type AffectedRecipe } from '@/lib/api'
 import type { RecipeCost } from '@/lib/cost-types'
 import { clearLocalDraft, readLocalDraft, useLocalDraft } from '@/lib/hooks'
 import { SEGMENT_LABEL } from '@/lib/labels'
-import { dateTime, euro, num, unitLabel } from '@/lib/num'
+import { date, dateTime, euro, num, unitLabel } from '@/lib/num'
 import { useCan } from '@/lib/session'
 import { AsyncPicker, type PickerOption } from './AsyncPicker'
 import { CostSummary } from './CostSummary'
@@ -282,19 +282,41 @@ export function RecipeEditor({ recipeId, initial, lockVersion }: { recipeId: str
   }
 
   /* -------------------------- fonti dei picker -------------------------- */
+  // NUOVO (D39): preferiti in cima, poi i comprati più di recente; fornitore e ultimo acquisto sotto il nome
   const ingredientOptions = async (q: string, signal?: AbortSignal): Promise<PickerOption[]> => {
-    const r = await api.get<{ data: Array<{ id: string; code: string; name: string; usageUnit: string; packageUnit: string; price: { unitPrice: string | null; baseUnit: string; status: string } | null }> }>(
-      '/ingredients',
-      { q, pageSize: 20, sort: 'name' },
-      signal,
-    )
-    return r.data.map((i) => ({
-      id: i.id,
-      label: i.name,
-      sub: i.code,
-      right: i.price ? (i.price.status === 'missing' ? 'senza prezzo' : `${euro(i.price.unitPrice, 2)}/${i.price.baseUnit}`) : undefined,
-      unit: i.usageUnit,
-    }))
+    const r = await api.get<{
+      data: Array<{
+        id: string
+        code: string
+        name: string
+        supplier: string | null
+        favorite: boolean
+        lastPurchaseAt: string | null
+        usageUnit: string
+        packageUnit: string
+        price: { unitPrice: string | null; baseUnit: string; status: string; packagePrice: string | null; priceContent: string | null; priceUnit: string | null } | null
+      }>
+    }>('/ingredients', { q, pageSize: 20, sort: 'picker' }, signal)
+    const anyFav = r.data.some((i) => i.favorite)
+    return r.data.map((i) => {
+      const bits: string[] = []
+      if (i.supplier) bits.push(i.supplier)
+      if (i.lastPurchaseAt) {
+        let bought = `ultimo acquisto ${date(i.lastPurchaseAt)}`
+        if (i.price?.packagePrice && i.price.status !== 'missing') bought += ` · ${euro(i.price.packagePrice, 2)} ${packLabel(i.price.priceContent, i.price.priceUnit)}`
+        bits.push(bought)
+      } else bits.push('mai acquistato')
+      return {
+        id: i.id,
+        label: i.name,
+        detail: bits.join(' · '),
+        favorite: i.favorite,
+        group: anyFav ? (i.favorite ? 'Preferiti' : 'Altri') : undefined,
+        right: i.price ? (i.price.status === 'missing' ? 'senza prezzo' : `${euro(i.price.unitPrice, 2)}/${i.price.baseUnit}`) : undefined,
+        unit: i.usageUnit,
+        code: i.code,
+      }
+    })
   }
   const recipeOptions = async (q: string, signal?: AbortSignal): Promise<PickerOption[]> => {
     const r = await api.get<{ data: Array<{ id: string; code: string; title: string; finalUnit: string | null; finalWeightKg: string | null; finalQuantity: string | null }> }>('/recipes/options', { q, exclude: recipeId ?? undefined }, signal)
@@ -310,7 +332,7 @@ export function RecipeEditor({ recipeId, initial, lockVersion }: { recipeId: str
   }
 
   const addIngredient = (o: PickerOption & { unit?: string }) =>
-    update((x) => ({ ...x, components: [...x.components, { key: key(), kind: 'ingredient', ingredientId: o.id, recipeId: null, quantity: null, unit: o.unit ?? 'g', note: '', ref: { name: o.label, code: o.sub } }] }))
+    update((x) => ({ ...x, components: [...x.components, { key: key(), kind: 'ingredient', ingredientId: o.id, recipeId: null, quantity: null, unit: o.unit ?? 'g', note: '', ref: { name: o.label, code: (o.code as string | undefined) ?? o.sub } }] }))
   const addSubrecipe = (o: PickerOption & { unit?: string; finalUnit?: string | null; hasFinalWeight?: boolean }) =>
     update((x) => ({ ...x, components: [...x.components, { key: key(), kind: 'recipe', ingredientId: null, recipeId: o.id, quantity: null, unit: o.unit ?? 'g', note: '', ref: { name: o.label, code: o.sub, finalUnit: o.finalUnit, hasFinalWeight: o.hasFinalWeight } }] }))
   const setComp = (i: number, p: Partial<ComponentRow>) => update((x) => ({ ...x, components: x.components.map((c, j) => (j === i ? { ...c, ...p } : c)) }))
@@ -971,4 +993,12 @@ function PhaseCard({
       ) : null}
     </div>
   )
+}
+
+/** NUOVO (D39): «al kg», «al pezzo», «per 24 pz», «per 1,5 kg» — come era la confezione del prezzo. */
+function packLabel(content: string | null, unit: string | null): string {
+  if (!unit) return ''
+  const n = Number(content ?? '1')
+  if (n === 1) return unit === 'pz' ? 'al pezzo' : unit === 'l' ? 'al litro' : `al ${unit}`
+  return `per ${num(content)} ${unit}`
 }

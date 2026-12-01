@@ -1065,3 +1065,12 @@ span.ellipsis.topbar-company { display: inline-block; }
 .cc-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
 .cell-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--border-strong, #ccc); text-underline-offset: 3px; }
 .cell-link:hover { color: var(--accent, inherit); }
+
+/* NUOVO (D39) — prodotti preferiti */
+.fav-star { fill: none; stroke: var(--text-3); flex: none; }
+.fav-star.on { fill: #e3a008; stroke: #c98a04; }
+.fav-btn { display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 6px; margin: -6px 2px -6px -6px; border-radius: 8px; cursor: pointer; vertical-align: middle; }
+.fav-btn:hover:not(:disabled) .fav-star:not(.on) { stroke: #c98a04; }
+.picker-group { padding: 6px 9px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); font-weight: 650; }
+.picker-item.fav { background: color-mix(in srgb, #e3a008 9%, transparent); }
+.picker-item .picker-detail { display: block; font-size: 12px; color: var(--text-3); margin-top: 1px; }

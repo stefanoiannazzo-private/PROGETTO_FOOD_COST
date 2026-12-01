@@ -103,6 +103,8 @@ final class IngredientController extends Controller
             'date' => S::isoDate()->optional(),
             // NUOVO: prodotti a pezzi senza peso (non dosabili a grammi o ml)
             'weight' => S::enum(['all', 'missing'])->default('all'),
+            // NUOVO: solo i preferiti del locale (D39)
+            'favorite' => S::enum(['all', '1'])->default('all'),
         ]));
         $cid = $ctx->companyId();
         $date = $q['date'] ?? Clock::today();
@@ -134,13 +136,22 @@ final class IngredientController extends Controller
         if ($q['weight'] === 'missing') {
             NonFood::needsWeightWhere($query, $cid);
         }
+        if ($q['favorite'] === '1') {
+            $query->where('i.favorite', 1);
+        }
         $nfMap = NonFood::categoryMap($cid);
         $sortCol = self::SORTS[$q['sort'] ?? 'name'] ?? self::SORTS['name'];
         $total = (clone $query)->count();
         // come PostgreSQL: NULL in fondo in ordine crescente, in testa in ordine decrescente
-        $rows = $query->orderByRaw("{$sortCol} IS NULL ".($q['dir'] === 'desc' ? 'DESC' : 'ASC'))->orderBy($sortCol, $q['dir'])->orderBy('i.id')
+        if (($q['sort'] ?? null) === 'picker') {
+            // NUOVO (D39): ricerca in ricetta — preferiti, poi i più comprati di recente, poi per nome
+            $query->orderByDesc('i.favorite')->orderByRaw('p.valid_from IS NULL')->orderByDesc('p.valid_from')->orderBy('i.name');
+        } else {
+            $query->orderByRaw("{$sortCol} IS NULL ".($q['dir'] === 'desc' ? 'DESC' : 'ASC'))->orderBy($sortCol, $q['dir']);
+        }
+        $rows = $query->orderBy('i.id')
             ->limit($q['pageSize'])->offset(($q['page'] - 1) * $q['pageSize'])
-            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food',
+            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food', 'i.favorite',
                 'p.package_price', 'p.package_content as price_content', 'p.package_unit as price_unit', 'p.valid_from']);
 
         return [
@@ -163,7 +174,11 @@ final class IngredientController extends Controller
                     'updatedAt' => Clock::iso($r->updated_at),
                     'nonFood' => $nonFood,
                     'needsWeight' => ! $nonFood && $r->package_unit === 'pz' && $r->unit_weight_kg === null,
+                    'favorite' => (bool) $r->favorite,
+                    'lastPurchaseAt' => $r->valid_from, // NUOVO (D39): data dell'ultimo prezzo registrato
                     'price' => $showCosts ? [
+                        'priceContent' => $r->price_content,
+                        'priceUnit' => $r->price_unit,
                         'status' => $hasPrice ? (Dec::of($r->package_price)->isZero() ? 'zero' : 'ok') : 'missing',
                         'packagePrice' => $r->package_price,
                         'validFrom' => $r->valid_from,
@@ -327,6 +342,7 @@ final class IngredientController extends Controller
             'name' => $i->name,
             'category' => $i->category,
             'supplier' => $i->supplier,
+            'favorite' => (bool) ($i->favorite ?? false),
             'notes' => $i->notes,
             'purchaseUnit' => $i->purchase_unit,
             'packageContent' => $i->package_content,
@@ -621,6 +637,22 @@ final class IngredientController extends Controller
         ChangeAlerts::commit($watch, $ctx->userId(), ['source' => 'Prezzo eliminato dallo storico', 'seenIngredients' => true]);
 
         return ['ok' => true, 'affectedRecipes' => Costing::describeRecipes($cid, $affected)];
+    }
+
+    /** NUOVO (D39) — stellina «preferito»: non cambia la versione del prodotto (nessun conflitto con chi lo sta modificando). */
+    public function favorite(Request $req, string $id): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage');
+        $id = $this->uuid($id);
+        $body = $this->parseBody($req, S::object(['favorite' => S::bool()]));
+        $n = DB::table('ingredients')->where('id', $id)->where('company_id', $ctx->companyId())->count();
+        if (! $n) {
+            throw AppError::notFound('Ingrediente');
+        }
+        DB::table('ingredients')->where('id', $id)->update(['favorite' => $body['favorite'] ? 1 : 0]);
+        Audit::log($ctx->companyId(), $ctx->userId(), 'ingredient', $id, $body['favorite'] ? 'favorited' : 'unfavorited');
+
+        return ['ok' => true, 'favorite' => $body['favorite']];
     }
 
     public function archive(Request $req, string $id): array
