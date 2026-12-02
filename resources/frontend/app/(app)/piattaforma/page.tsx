@@ -468,6 +468,7 @@ interface SignupRequest {
   city: string | null
   message: string | null
   status: string
+  hasPassword?: boolean
   promoter: { id: string; name: string | null; code: string | null } | null
   createdAt: string
 }
@@ -475,7 +476,7 @@ function SignupRequests() {
   const qc = useQueryClient()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
-  const [approved, setApproved] = useState<{ name: string; link: string; email: string; mailed: boolean } | null>(null)
+  const [approved, setApproved] = useState<{ name: string; link: string | null; email: string; mailed: boolean } | null>(null)
   const q = useQuery({ queryKey: ['platform', 'signup-requests'], queryFn: () => api.get<{ data: SignupRequest[]; pending: number }>('/platform/signup-requests') })
   // NUOVO: licenza con cui parte l'azienda approvata (vuota = prova gratuita)
   const plans = usePlans()
@@ -486,8 +487,10 @@ function SignupRequests() {
     setBusy(r.id)
     try {
       if (what === 'approve') {
-        const out = await api.post<{ name: string; invitation: { inviteLink: string; email: string; mail?: string } }>(`/platform/signup-requests/${r.id}/approve`, { sendEmail: true, planId: planFor[r.id] || null })
-        setApproved({ name: out.name, link: out.invitation.inviteLink, email: out.invitation.email, mailed: out.invitation.mail === 'sent' })
+        const out = await api.post<{ name: string; invitation: { inviteLink: string; email: string; mail?: string } | null; activated?: { email: string; mail: string } }>(`/platform/signup-requests/${r.id}/approve`, { sendEmail: true, planId: planFor[r.id] || null })
+        // NUOVO (D40): con la password scelta nella richiesta l'account è già attivo, nessun link da consegnare
+        if (out.activated) setApproved({ name: out.name, link: null, email: out.activated.email, mailed: out.activated.mail === 'sent' || out.activated.mail === 'outbox' })
+        else if (out.invitation) setApproved({ name: out.name, link: out.invitation.inviteLink, email: out.invitation.email, mailed: out.invitation.mail === 'sent' })
       } else {
         await api.post(`/platform/signup-requests/${r.id}/reject`, {})
         toast('Richiesta rifiutata.')
@@ -508,8 +511,17 @@ function SignupRequests() {
         <div className="card-body">
           <div className="alert ok">
             <div>
-              <strong>{approved.name}</strong> creata. {approved.mailed ? `Invito inviato a ${approved.email}.` : `Invia tu il link a ${approved.email}:`}
-              <div className="mono small" style={{ wordBreak: 'break-all', marginTop: 4 }}>{approved.link}</div>
+              {approved.link === null ? (
+                <>
+                  <strong>{approved.name}</strong>: account attivo. Può già entrare con {approved.email} e la password che ha scelto.{' '}
+                  {approved.mailed ? 'Gli abbiamo mandato l’email «account attivato».' : 'L’email di conferma non è partita: avvisalo tu.'}
+                </>
+              ) : (
+                <>
+                  <strong>{approved.name}</strong> creata. {approved.mailed ? `Invito inviato a ${approved.email}.` : `Invia tu il link a ${approved.email}:`}
+                  <div className="mono small" style={{ wordBreak: 'break-all', marginTop: 4 }}>{approved.link}</div>
+                </>
+              )}
             </div>
             <button className="btn ghost sm" onClick={() => setApproved(null)}>Chiudi</button>
           </div>
@@ -538,6 +550,7 @@ function SignupRequests() {
                   <td className="small">
                     {r.contactName}
                     <div className="faint">{r.email}</div>
+                    <div className="faint">{r.hasPassword ? 'Password scelta: entra appena approvi' : 'Senza password: riceverà l’invito'}</div>
                     {r.phone ? <a className="link" href={`tel:${r.phone}`}>{r.phone}</a> : null}
                   </td>
                   <td className="small">{r.promoter ? <><span className="badge mono">{r.promoter.code}</span><div className="faint">{r.promoter.name}</div></> : <span className="faint">nessuno</span>}</td>

@@ -27,7 +27,7 @@ use Symfony\Component\HttpFoundation\Cookie;
 /** Accesso, sessione, password e inviti (port di apps/api/src/routes/auth.ts). */
 final class AuthController extends Controller
 {
-    private static function password(): Schema
+    public static function password(): Schema
     {
         $min = Crypto::PASSWORD_MIN_LENGTH;
 

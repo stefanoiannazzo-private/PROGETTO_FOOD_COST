@@ -19,12 +19,20 @@ final class Mailer
     }
 
     /** @return 'sent'|'outbox' */
-    public static function send(string $to, string $subject, string $body): string
+    /** NUOVO (D40): $opts['button'] = ['label' => …, 'url' => …] aggiunge una versione HTML con un pulsante (il testo semplice resta). */
+    public static function send(string $to, string $subject, string $body, array $opts = []): string
     {
+        $html = isset($opts['button']) ? self::html($body, $opts['button']['label'], $opts['button']['url']) : null;
         if (self::configured()) {
-            Mail::raw($body, function ($m) use ($to, $subject) {
-                $m->to($to)->subject($subject);
-            });
+            if ($html !== null) {
+                Mail::send([], [], function ($m) use ($to, $subject, $body, $html) {
+                    $m->to($to)->subject($subject)->html($html)->text($body);
+                });
+            } else {
+                Mail::raw($body, function ($m) use ($to, $subject) {
+                    $m->to($to)->subject($subject);
+                });
+            }
 
             return 'sent';
         }
@@ -34,9 +42,25 @@ final class Mailer
         }
         $stamp = str_replace([':', '.'], '-', gmdate('Y-m-d\TH:i:s').'.'.substr((string) microtime(), 2, 3).'Z');
         $file = $dir.'/'.$stamp.'-'.preg_replace('/[^a-z0-9@.]/i', '_', $to).'.eml';
-        file_put_contents($file, "To: {$to}\nSubject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n");
+        file_put_contents($file, "To: {$to}\nSubject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n".($html !== null ? "\n--- HTML ---\n{$html}\n" : ''));
         @chmod($file, 0600);
 
         return 'outbox';
+    }
+
+    /** Email semplice con il testo e un pulsante nei colori del portale. */
+    private static function html(string $body, string $label, string $url): string
+    {
+        $e = fn (string $v) => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $lines = array_filter(explode("\n", $body), fn ($l) => trim($l) !== '' && trim($l) !== $url);
+        $paras = implode('', array_map(fn ($l) => '<p style="margin:0 0 12px">'.$e($l).'</p>', $lines));
+
+        return '<!doctype html><html lang="it"><body style="margin:0;padding:24px;background:#f5f3ef;font-family:Arial,Helvetica,sans-serif;color:#222">'
+            .'<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e1d8">'
+            .'<div style="font-size:20px;font-weight:bold;color:#0f5c3a;margin-bottom:16px">Ricetta <span style="color:#ef7d1a">Quadra</span></div>'
+            .'<div style="font-size:15px;line-height:1.5">'.$paras.'</div>'
+            .'<p style="margin:20px 0 8px"><a href="'.$e($url).'" style="display:inline-block;background:#b5441c;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">'.$e($label).'</a></p>'
+            .'<p style="font-size:12px;color:#777;margin:16px 0 0">Se il pulsante non funziona, apri questo indirizzo: '.$e($url).'</p>'
+            .'</div></body></html>';
     }
 }

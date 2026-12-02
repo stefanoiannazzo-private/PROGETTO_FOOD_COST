@@ -8,6 +8,7 @@ use App\Services\Mailer;
 use App\Services\Promoters;
 use App\Support\AppError;
 use App\Support\Clock;
+use App\Auth\Crypto;
 use App\Support\RateLimit;
 use App\Support\Validation\S;
 use Illuminate\Http\Request;
@@ -45,7 +46,13 @@ class SignupRequestController extends Controller
             'message' => S::string()->trim()->max(2000)->nullable()->optional(),
             'promoCode' => S::string()->trim()->max(40)->nullable()->optional(),
             'website' => S::string()->max(200)->nullable()->optional(), // trappola per i bot: deve restare vuoto
+            // NUOVO (D40): password scelta subito; all'approvazione l'account è già attivo
+            'password' => AuthController::password()->optional(),
+            'passwordConfirm' => S::string()->max(200)->optional(),
         ]));
+        if (isset($body['password']) && ($body['passwordConfirm'] ?? null) !== $body['password']) {
+            throw new AppError(422, 'validation_failed', 'Le due password non coincidono.', ['fields' => ['passwordConfirm' => 'Le due password non coincidono.']]);
+        }
         if (($body['website'] ?? '') !== '') {
             return ['ok' => true];
         }
@@ -55,6 +62,9 @@ class SignupRequestController extends Controller
             'phone' => $body['phone'] ?? null, 'city' => $body['city'] ?? null, 'message' => $body['message'] ?? null,
             'promoter_id' => $promoter?->id, 'promo_code' => $promoter?->code,
         ];
+        if (isset($body['password'])) {
+            $row['password_hash'] = Crypto::hashPassword($body['password']); // mai salvata in chiaro
+        }
         // la stessa email con una richiesta ancora aperta aggiorna quella (niente doppioni)
         $open = DB::table('signup_requests')->where('email', $body['email'])->where('status', 'pending')->first();
         if ($open) {
@@ -84,6 +94,7 @@ class SignupRequestController extends Controller
             'data' => $rows->map(fn ($r) => [
                 'id' => $r->id, 'businessName' => $r->business_name, 'contactName' => $r->contact_name, 'email' => $r->email,
                 'phone' => $r->phone, 'city' => $r->city, 'message' => $r->message, 'status' => $r->status,
+                'hasPassword' => ! empty($r->password_hash), // NUOVO (D40): mai la password, solo se è stata scelta
                 'promoter' => $r->promoter_id ? ['id' => $r->promoter_id, 'name' => $r->promoter_name, 'code' => $r->promo_code] : null,
                 'companyId' => $r->company_id, 'createdAt' => Clock::iso($r->created_at), 'handledAt' => Clock::iso($r->handled_at),
             ])->all(),
@@ -104,15 +115,21 @@ class SignupRequestController extends Controller
             'planId' => S::uuid()->nullable()->optional(),
         ]));
         $promoter = $r->promoter_id ? DB::table('promoters')->where('id', $r->promoter_id)->first() : null;
+        // NUOVO (D40): se il ristoratore ha scelto la password nella richiesta, l'account nasce già attivo
+        // (solo se l'email resta quella della richiesta e non esiste già un utente con quell'email)
+        $email = $body['adminEmail'] ?? $r->email;
+        $passwordHash = (! empty($r->password_hash) && $email === $r->email && ! DB::table('users')->where('email', $email)->exists()) ? $r->password_hash : null;
 
         $out = PlatformController::makeCompany(
             $auth, $body['name'] ?? $r->business_name, $body['adminName'] ?? $r->contact_name, $body['adminEmail'] ?? $r->email,
             $body['sendEmail'], $promoter, 'signup',
             fn (string $companyId) => DB::table('signup_requests')->where('id', $r->id)->update([
                 'status' => 'approved', 'company_id' => $companyId, 'handled_at' => Clock::now(), 'handled_by' => $auth->userId(),
+                'password_hash' => null, // usata: non serve più conservarla nella richiesta
             ]),
             $body['planId'] ?? null,
             array_filter(['phone' => $r->phone ? trim((string) $r->phone) : null, 'city' => $r->city ? trim((string) $r->city) : null]), // NUOVO: anagrafica (D38)
+            $passwordHash,
         );
         Audit::log($out['id'], $auth->userId(), 'signup_request', $r->id, 'approved', ['email' => $r->email]);
 

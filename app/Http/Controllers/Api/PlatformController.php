@@ -10,6 +10,7 @@ use App\Domain\Costing\Units;
 use App\Http\Controllers\Controller;
 use App\Auth\Crypto;
 use App\Services\Audit;
+use App\Services\Mailer;
 use App\Services\Promoters;
 use App\Services\Costing;
 use App\Support\AppError;
@@ -111,9 +112,9 @@ final class PlatformController extends Controller
     }
 
     /** Crea l'azienda con l'invito del suo amministratore (usata anche per approvare le richieste di attivazione). */
-    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null, ?string $planId = null, array $profile = []): array
+    public static function makeCompany(\App\Auth\AuthContext $auth, string $name, string $adminName, string $adminEmail, bool $sendEmail, ?object $promoter, string $via, ?callable $after = null, ?string $planId = null, array $profile = [], ?string $passwordHash = null): array
     {
-        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after, $planId, $profile) {
+        return DB::transaction(function () use ($auth, $name, $adminName, $adminEmail, $sendEmail, $promoter, $via, $after, $planId, $profile, $passwordHash) {
             $id = (string) Str::uuid();
             DB::table('companies')->insert(['id' => $id, 'name' => $name, 'created_at' => Clock::now(), ...$profile]);
             // NUOVO: licenza scelta dal superadmin, altrimenti la prova gratuita
@@ -125,6 +126,27 @@ final class PlatformController extends Controller
                 Promoters::attach($id, $promoter, $via);
             }
             Audit::log($id, $auth->userId(), 'company', $id, 'created', ['name' => $name, 'by' => 'platform', 'via' => $via]);
+            // NUOVO (D40): password già scelta nella richiesta → account attivo subito, email «account attivato»
+            if ($passwordHash !== null) {
+                $userId = (string) Str::uuid();
+                DB::table('users')->insert(['id' => $userId, 'email' => $adminEmail, 'name' => $adminName, 'password_hash' => $passwordHash, 'created_at' => Clock::now()]);
+                DB::table('memberships')->insert(['id' => (string) Str::uuid(), 'company_id' => $id, 'user_id' => $userId, 'role' => 'admin', 'extra_permissions' => '[]', 'is_active' => 1, 'created_at' => Clock::now()]);
+                Audit::log($id, $auth->userId(), 'user', $userId, 'activated', ['email' => $adminEmail, 'via' => $via]);
+                $mail = 'skipped';
+                if ($sendEmail) {
+                    try {
+                        $mail = self::sendActivatedMail($adminEmail, $adminName, $name);
+                    } catch (\Throwable $e) {
+                        Log::error('invio email di attivazione non riuscito', ['err' => $e->getMessage()]);
+                        $mail = 'failed';
+                    }
+                }
+                if ($after) {
+                    $after($id);
+                }
+
+                return ['id' => $id, 'name' => $name, 'invitation' => null, 'activated' => ['email' => $adminEmail, 'mail' => $mail]];
+            }
             // NUOVO: il link è sempre restituito al superadmin, che sceglie se inviarlo anche per email
             $inv = UserController::createInvitation($id, $name, $auth->userId(), $auth->user['name'], $adminEmail, $adminName, 'admin', [], $sendEmail, true);
             if ($after) {
@@ -133,6 +155,20 @@ final class PlatformController extends Controller
 
             return ['id' => $id, 'name' => $name, 'invitation' => [...$inv, 'email' => $adminEmail]];
         });
+    }
+
+    /** NUOVO (D40) — «Il tuo account è attivo»: pulsante che porta all'accesso. */
+    public static function sendActivatedMail(string $email, string $name, string $companyName): string
+    {
+        $login = config('foodcost.app_url').'/accedi';
+        $first = trim(explode(' ', trim($name))[0] ?? '');
+
+        return Mailer::send(
+            $email,
+            'Il tuo account Ricetta Quadra è attivo',
+            "Ciao {$first},\nil tuo account per {$companyName} è stato attivato.\nProcedi all’accesso con la tua email e la password che hai scelto:\n{$login}\n\nSe non ricordi la password, nella pagina di accesso tocca «Password dimenticata».\n",
+            ['button' => ['label' => 'Accedi a Ricetta Quadra', 'url' => $login]]
+        );
     }
 
     /**

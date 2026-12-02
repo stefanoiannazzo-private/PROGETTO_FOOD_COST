@@ -15,7 +15,7 @@ import { useSite } from '@/components/Landing'
  */
 function SignupRequestPage() {
   const fromLink = tidyPromo(useQueryParam('promo') ?? '')
-  const [v, setV] = useState({ businessName: '', contactName: '', email: '', phone: '', city: '', message: '', promoCode: fromLink, website: '' })
+  const [v, setV] = useState({ businessName: '', contactName: '', email: '', phone: '', city: '', password: '', passwordConfirm: '', message: '', promoCode: fromLink, website: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,8 +35,8 @@ function SignupRequestPage() {
           </div>
           <h1>Richiesta inviata</h1>
           <p>
-            Grazie {v.contactName.split(' ')[0]}! Abbiamo ricevuto la richiesta per <strong>{v.businessName}</strong>. Appena attivata riceverai un’email all’indirizzo{' '}
-            <strong>{v.email}</strong> con il link per scegliere la password ed entrare.
+            Grazie {v.contactName.split(' ')[0]}! Abbiamo ricevuto la richiesta per <strong>{v.businessName}</strong>. Appena la attiviamo ti scriviamo a{' '}
+            <strong>{v.email}</strong>: da quel momento entri con questa email e la password che hai scelto.
           </p>
           <Link className="btn" href="/accedi">
             Torna all’accesso
@@ -57,6 +57,12 @@ function SignupRequestPage() {
           setBusy(true)
           setError('')
           setErrors({})
+          // NUOVO (D40): password scelta subito, controllo che le due coincidano prima di inviare
+          if (v.password !== v.passwordConfirm) {
+            setErrors({ passwordConfirm: 'Le due password non coincidono.' })
+            setBusy(false)
+            return
+          }
           try {
             await api.post('/public/signup-requests', { ...v, promoCode: v.promoCode.trim() || null, phone: v.phone.trim() || null, city: v.city.trim() || null, message: v.message.trim() || null })
             setDone(true)
@@ -74,7 +80,7 @@ function SignupRequestPage() {
         </div>
         <h1>Prova Ricetta Quadra</h1>
         <p className="muted" style={{ marginTop: -6 }}>
-          Lascia i dati del tuo locale: attiviamo l’account e ti mandiamo il link per entrare.
+          Lascia i dati del tuo locale e scegli la password: appena attiviamo l’account ti avvisiamo per email e puoi entrare.
         </p>
         {error ? (
           <div className="alert err" role="alert">
@@ -90,6 +96,14 @@ function SignupRequestPage() {
         <Field label="Email" htmlFor="su-email" required error={errors.email}>
           <input id="su-email" type="email" className="input" value={v.email} onChange={set('email')} required autoComplete="email" />
         </Field>
+        <div className="grid-2">
+          <Field label="Password" htmlFor="su-rpw" required error={errors.password} hint="Almeno 10 caratteri">
+            <PasswordInput id="su-rpw" className="input" autoComplete="new-password" value={v.password} onChange={set('password')} required minLength={10} />
+          </Field>
+          <Field label="Conferma password" htmlFor="su-rpw2" required error={errors.passwordConfirm}>
+            <PasswordInput id="su-rpw2" className="input" autoComplete="new-password" value={v.passwordConfirm} onChange={set('passwordConfirm')} required minLength={10} />
+          </Field>
+        </div>
         <div className="grid-2">
           <Field label="Telefono" htmlFor="su-phone" error={errors.phone}>
             <input id="su-phone" type="tel" className="input" value={v.phone} onChange={set('phone')} autoComplete="tel" />
