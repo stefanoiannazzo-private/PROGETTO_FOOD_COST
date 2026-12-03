@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { dateTime } from '@/lib/num'
+import { useMe } from '@/lib/session'
 import { PageHead } from '@/components/AppShell'
 import { Drawer, ErrorBox, errorMessage, Field, fieldErrors, Icon, Skeleton, useToast } from '@/components/ui'
 
@@ -30,13 +31,14 @@ export default function UsersPage() {
   const cat = useQuery({ queryKey: ['users', 'catalog'], queryFn: () => api.get<Catalog>('/users/catalog'), staleTime: Infinity })
   const [editing, setEditing] = useState<Member | 'new' | null>(null)
   // NUOVO (D44): «Invia di nuovo» un invito, con il link da mandare anche su WhatsApp
-  const [resent, setResent] = useState<{ email: string; link: string; mail: string } | null>(null)
+  const [resent, setResent] = useState<{ email: string; name: string; link: string; mail: string } | null>(null)
   const [busyInv, setBusyInv] = useState<string | null>(null)
   const resend = async (id: string) => {
     setBusyInv(id)
     try {
       const r = await api.post<{ mail: string; inviteLink: string }>(`/users/invitations/${id}/resend`, {})
-      setResent({ email: q.data?.invitations.find((i) => i.id === id)?.email ?? '', link: r.inviteLink, mail: r.mail })
+      const inv = q.data?.invitations.find((i) => i.id === id)
+      setResent({ email: inv?.email ?? '', name: inv?.name ?? '', link: r.inviteLink, mail: r.mail })
       qc.invalidateQueries({ queryKey: ['users'] })
     } catch (e) {
       toast(errorMessage(e), 'err')
@@ -117,8 +119,8 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className="num">
-                        <button className="btn sm" disabled={busyInv === i.id} onClick={() => void resend(i.id)}>
-                          Invia di nuovo
+                        <button className="btn sm" disabled={busyInv === i.id} onClick={() => void resend(i.id)} title="Crea un nuovo link (il vecchio smette di valere) e rimanda l’email">
+                          Nuovo link
                         </button>
                         <button
                           className="btn sm ghost"
@@ -136,20 +138,8 @@ export default function UsersPage() {
                 </tbody>
               </table>
               {resent ? (
-                <div className={`alert ${resent.mail === 'sent' ? 'ok' : 'warn'}`} style={{ margin: 12 }}>
-                  <div className="stack tight" style={{ minWidth: 0 }}>
-                    <span className="small">
-                      {resent.mail === 'sent'
-                        ? `Email inviata di nuovo a ${resent.email}. Se non la trova (controlli anche la cartella Spam), mandale questo link su WhatsApp o SMS: vale 7 giorni.`
-                        : `L’email a ${resent.email} non è partita. Mandale questo link su WhatsApp o SMS: vale 7 giorni.`}
-                    </span>
-                    <div className="row" style={{ gap: 8 }}>
-                      <input className="input" readOnly value={resent.link} onFocus={(e) => e.target.select()} aria-label="Link dell’invito" />
-                      <button className="btn sm" onClick={() => void navigator.clipboard?.writeText(resent.link).then(() => toast('Link copiato.'))}>
-                        Copia
-                      </button>
-                    </div>
-                  </div>
+                <div style={{ margin: 12 }}>
+                  <InviteLinkBox link={resent.link} name={resent.name} email={resent.email} mail={resent.mail} resent />
                 </div>
               ) : null}
             </div>
@@ -158,6 +148,40 @@ export default function UsersPage() {
       )}
       {editing && cat.data ? <MemberDrawer member={editing === 'new' ? null : editing} catalog={cat.data} onClose={() => setEditing(null)} /> : null}
     </>
+  )
+}
+
+/** NUOVO (D44) — link dell'invito sempre visibile, con Copia e WhatsApp (come per le aziende nuove in console). */
+function InviteLinkBox({ link, name, email, mail, resent }: { link: string; name: string; email: string; mail: string; resent?: boolean }) {
+  const toast = useToast()
+  const me = useMe()
+  const first = name.trim().split(/\s+/)[0] ?? ''
+  const text = `Ciao ${first}, ti ho invitato su Ricetta Quadra${me.data?.company ? ` per ${me.data.company.name}` : ''}. Apri questo link e scegli la tua password (vale 7 giorni): ${link}`
+  const sent = mail === 'sent'
+  return (
+    <div className={`alert ${sent ? 'ok' : 'warn'}`}>
+      <div className="stack tight" style={{ minWidth: 0, flex: 1 }}>
+        <span className="small">
+          {sent
+            ? `${resent ? 'Email inviata di nuovo' : 'Email inviata'} a ${email}. Puoi anche mandare il link direttamente, per esempio su WhatsApp: vale 7 giorni.`
+            : `L’email a ${email} non è partita. Manda tu il link, per esempio su WhatsApp: vale 7 giorni.`}
+        </span>
+        <input className="input mono" readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Link dell’invito" />
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn sm" type="button" onClick={() => void navigator.clipboard?.writeText(link).then(() => toast('Link copiato.'))}>
+            <Icon name="copy" /> Copia link
+          </button>
+          <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">
+            WhatsApp
+          </a>
+          {typeof navigator !== 'undefined' && 'share' in navigator ? (
+            <button className="btn sm ghost" type="button" onClick={() => void navigator.share({ title: 'Invito a Ricetta Quadra', text }).catch(() => undefined)}>
+              Condividi…
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -212,17 +236,7 @@ function MemberDrawer({ member, catalog, onClose }: { member: Member | null; cat
     >
       <div className="stack">
         {error ? <div className="alert err">{error}</div> : null}
-        {devLink ? (
-          <div className={`alert ${mailSent ? 'ok' : 'warn'}`}>
-            <div className="stack tight">
-              <span>{mailSent ? 'Email inviata. Link dell’invito:' : 'L’email non è stata inviata (server di posta non configurato o non raggiungibile). Consegna tu questo link alla persona invitata, è valido 7 giorni:'}</span>
-              <input className="input mono" readOnly value={devLink} onFocus={(e) => e.target.select()} aria-label="Link di invito" />
-              <button className="btn sm" type="button" onClick={() => navigator.clipboard?.writeText(devLink).then(() => toast('Link copiato.'))}>
-                Copia link
-              </button>
-            </div>
-          </div>
-        ) : null}
+        {devLink ? <InviteLinkBox link={devLink} name={v.name} email={v.email} mail={mailSent ? 'sent' : 'failed'} /> : null}
         {!member ? (
           <div className="grid-2">
             <Field label="Nome e cognome" htmlFor="u-name" required error={errors.name}>

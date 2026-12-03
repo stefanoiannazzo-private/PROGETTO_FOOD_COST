@@ -82,7 +82,8 @@ final class UserController extends Controller
             throw AppError::conflict('already_member', 'Questo utente fa già parte dell’azienda.');
         }
 
-        return self::createInvitation($cid, $ctx->company['name'], $ctx->userId(), $ctx->user['name'], $body['email'], $body['name'], $body['role'], $body['extraPermissions']);
+        // NUOVO (D44): il link torna sempre al titolare, da girare su WhatsApp come per le aziende nuove
+        return self::createInvitation($cid, $ctx->company['name'], $ctx->userId(), $ctx->user['name'], $body['email'], $body['name'], $body['role'], $body['extraPermissions'], true, true);
     }
 
     /** Invia l'email di invito con il link. @return 'sent'|'outbox' */
