@@ -512,6 +512,7 @@ final class WriteTools
                 'prodotto' => $prod ? ['id' => $prod['id'], 'nome' => $prod['name']] : null,
                 'nuovo' => $action === 'new' ? ['nome' => $line['name'], 'categoria' => $line['category'], 'come_si_paga' => ['kg' => 'kg', 'l' => 'litro', 'conf' => 'confezione'][$mode], 'confezione' => $mode === 'conf' ? Fmt::per($line['packageContent'], $line['packageUnit']) : null] : null,
                 'ricordata' => (bool) ($s['remembered'] ?? false), 'mancano' => $missing,
+                'omaggio' => (bool) ($s['free'] ?? false), 'nota' => $s['reason'] ?? null,
             ]];
         }
 

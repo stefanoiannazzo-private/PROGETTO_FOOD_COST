@@ -157,6 +157,70 @@ class SupplierInvoicesTest extends TestCase
         $this->assertSame(['conf', '1', 'kg'], array_values(FatturaPA::guess('NR', 'RAVIOLO ATM Kg. 1')));
     }
 
+    /** Fattura con righe di merce: [codice, descrizione, quantità, UM, prezzo, sconto%]. */
+    private static function xmlLines(string $number, string $date, array $rows): string
+    {
+        $x = self::xml($number, $date);
+        $body = '';
+        foreach ($rows as $i => [$code, $desc, $qty, $um, $price, $disc]) {
+            $tot = number_format((float) $qty * (float) $price * (1 - $disc / 100), 2, '.', '');
+            $body .= '<DettaglioLinee><NumeroLinea>'.($i + 1).'</NumeroLinea><CodiceArticolo><CodiceTipo>INTERNO</CodiceTipo><CodiceValore>'.$code.'</CodiceValore></CodiceArticolo>'
+                ."<Descrizione>{$desc}</Descrizione><Quantita>{$qty}</Quantita><UnitaMisura>{$um}</UnitaMisura><PrezzoUnitario>{$price}</PrezzoUnitario>"
+                .($disc ? "<ScontoMaggiorazione><Tipo>SC</Tipo><Percentuale>{$disc}</Percentuale></ScontoMaggiorazione>" : '')
+                ."<PrezzoTotale>{$tot}</PrezzoTotale><AliquotaIVA>10.00</AliquotaIVA></DettaglioLinee>";
+        }
+
+        return (string) preg_replace('#<DatiBeniServizi>.*?(<DatiRiepilogo>)#s', '<DatiBeniServizi>'.$body.'$1', $x, 1);
+    }
+
+    /** NUOVO (R28) — omaggi: mai un prezzo a zero; prodotto esistente → ignorato, nuovo → creato senza prezzo e completato dalla fattura dopo. */
+    public function test_omaggi(): void
+    {
+        $plin = $this->ok($this->a->post('/api/ingredients', [
+            'name' => 'Plin Della Tradizione Atm Gr.500', 'category' => 'Pasta fresca', 'supplier' => 'Caseificio Esempio S.r.l.', 'purchaseUnit' => 'confezione', 'packageContent' => '500', 'packageUnit' => 'g', 'usageUnit' => 'g',
+        ]))['id'];
+        $id = $this->ok($this->upload(['f.xml' => self::xmlLines('OM/1', '2026-11-30', [
+            ['A1', 'AGNOLOTTO CON FASSONA ATM gr.500', '5', 'NR', '6.45', 0],     // 1 pagato
+            ['A1', 'AGNOLOTTO CON FASSONA ATM gr.500', '1', 'NR', '6.45', 100],   // 2 omaggio dello stesso articolo
+            ['P1', 'PLIN DELLA TRADIZIONE ATM gr.500', '1', 'NR', '6.45', 100],   // 3 omaggio di un prodotto in anagrafica
+            ['R1', 'RAVIOLO DI MAGRO ATM gr.500', '1', 'NR', '0.00', 0],          // 4 omaggio di un prodotto nuovo
+            ['G1', 'GRISSINI OMAGGIO CLIENTE gr.250', '2', 'NR', '1.20', 0],      // 5 dicitura «omaggio»
+        ])]))['created'][0];
+        $inv = $this->ok($this->a->get("/api/supplier-invoices/{$id}"));
+        $sg = array_map(fn ($l) => $l['suggestion'], $inv['lines']);
+        $this->assertNull($inv['lines'][0]['suggestion']);
+        $this->assertSame(['ignore', true], [$sg[1]['action'], $sg[1]['free']]);
+        $this->assertSame(['ignore', true, $plin], [$sg[2]['action'], $sg[2]['free'], $sg[2]['ingredientId']]);
+        $this->assertSame(['new', true], [$sg[3]['action'], $sg[3]['free']]);
+        $this->assertSame(['new', true], [$sg[4]['action'], $sg[4]['free']]);
+
+        $r = $this->ok($this->a->post("/api/supplier-invoices/{$id}/confirm", ['lines' => [
+            ['n' => 1, 'action' => 'new', 'name' => 'Agnolotto fassona', 'category' => 'Pasta fresca', 'mode' => 'conf', 'packageContent' => '500', 'packageUnit' => 'g'],
+            ['n' => 2, 'action' => 'ignore', 'remember' => true],
+            ['n' => 3, 'action' => 'existing', 'ingredientId' => $plin, 'mode' => 'conf', 'packageContent' => '500', 'packageUnit' => 'g'], // prima: «non ha un prezzo»
+            ['n' => 4, 'action' => 'new', 'name' => 'Raviolo di magro', 'category' => 'Pasta fresca', 'mode' => 'conf', 'packageContent' => '500', 'packageUnit' => 'g'],
+            ['n' => 5, 'action' => 'new', 'name' => 'Grissini', 'category' => 'Pane', 'mode' => 'conf', 'packageContent' => '250', 'packageUnit' => 'g'],
+        ]]));
+        $this->assertSame([3, 1, 2], [$r['created'], $r['prices'], $r['ignored']]);
+        $this->assertSame(['Raviolo di magro', 'Grissini'], $r['withoutPrice']);
+        $this->assertSame(0, DB::table('ingredient_prices')->where('ingredient_id', $plin)->count(), 'nessun prezzo a zero sul prodotto esistente');
+        $raviolo = DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Raviolo di magro')->value('id');
+        $this->assertSame(0, DB::table('ingredient_prices')->where('ingredient_id', $raviolo)->count());
+        // l'omaggio non ha sovrascritto l'abbinamento dell'articolo pagato
+        $this->assertSame('product', DB::table('invoice_line_maps')->where('company_id', $this->company)->where('match_key', 'c:a1')->value('action'));
+
+        // fattura successiva: agnolotto e raviolo pagati → riconosciuti, il raviolo prende finalmente il prezzo
+        $id2 = $this->ok($this->upload(['g.xml' => self::xmlLines('OM/2', '2026-12-05', [
+            ['A1', 'AGNOLOTTO CON FASSONA ATM gr.500', '5', 'NR', '6.60', 0],
+            ['R1', 'RAVIOLO DI MAGRO ATM gr.500', '3', 'NR', '5.90', 0],
+        ])]))['created'][0];
+        $inv2 = $this->ok($this->a->get("/api/supplier-invoices/{$id2}"));
+        $this->assertSame(['existing', true, $raviolo], [$inv2['lines'][1]['suggestion']['action'], $inv2['lines'][1]['suggestion']['remembered'], $inv2['lines'][1]['suggestion']['ingredientId']]);
+        $this->assertSame('existing', $inv2['lines'][0]['suggestion']['action']);
+        $this->ok($this->a->post("/api/supplier-invoices/{$id2}/confirm", ['lines' => array_map(fn ($l) => ['n' => $l['n'], 'action' => 'existing'] + array_filter($l['suggestion'], fn ($k) => in_array($k, ['ingredientId', 'mode', 'packageContent', 'packageUnit', 'purchaseUnit'], true), ARRAY_FILTER_USE_KEY), $inv2['lines'])]));
+        $this->assertSame('5.900000', DB::table('ingredient_prices')->where('ingredient_id', $raviolo)->value('package_price'));
+    }
+
     public function test_conferma_crea_prodotti_prezzi_e_ricorda_gli_abbinamenti(): void
     {
         $esistente = $this->ok($this->a->post('/api/ingredients', [

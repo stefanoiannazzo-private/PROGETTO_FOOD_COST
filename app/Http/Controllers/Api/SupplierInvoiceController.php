@@ -151,11 +151,27 @@ final class SupplierInvoiceController extends Controller
         foreach ($products as $p) {
             $byName[mb_strtolower(trim($p->name))] ??= $p->id;
         }
+        // chiavi delle righe pagate di questa fattura: un omaggio dello stesso articolo non serve registrarlo
+        $paidKeys = [];
+        foreach ($lines as $l) {
+            if (! self::isFree($l) && ! $l['skip']) {
+                $paidKeys[self::key($l)] = true;
+            }
+        }
         $out = [];
         foreach ($lines as $l) {
             $m = $maps[self::key($l)] ?? null;
             $suggest = null;
-            if ($m) {
+            if (self::isFree($l)) {
+                // NUOVO (R28) — omaggio (importo zero o dicitura «omaggio», «sconto merce»…): mai un prezzo a zero.
+                // Se il prodotto c'è già (in anagrafica, abbinato o pagato in un'altra riga) si ignora; altrimenti si crea senza prezzo.
+                $known = ($m && $m->action !== 'ignore' && $m->ingredient_id) ? $m->ingredient_id : ($byName[mb_strtolower(self::cleanName($l['description']))] ?? null);
+                $suggest = $known || isset($paidKeys[self::key($l)])
+                    ? ['action' => 'ignore', 'free' => true, 'ingredientId' => $known, 'remembered' => false,
+                        'reason' => $known ? 'Omaggio: il prodotto è già in anagrafica, non si registra nessun prezzo.' : 'Omaggio: lo stesso articolo è pagato in un’altra riga di questa fattura.']
+                    : ['action' => 'new', 'free' => true, 'remembered' => false,
+                        'reason' => 'Omaggio di un prodotto che non hai ancora: viene creato senza prezzo. Il prezzo vero arriverà con la prima fattura in cui lo paghi.'];
+            } elseif ($m) {
                 $suggest = $m->action === 'ignore'
                     ? ['action' => 'ignore', 'remembered' => true]
                     : ['action' => 'existing', 'ingredientId' => $m->ingredient_id, 'mode' => $m->mode, 'packageContent' => $m->package_content !== null ? Dec::of($m->package_content)->toFixed() : null, 'packageUnit' => $m->package_unit, 'purchaseUnit' => $m->purchase_unit, 'remembered' => true];
@@ -251,15 +267,23 @@ final class SupplierInvoiceController extends Controller
             $ignored = 0;
             $touched = [];
             $newByName = [];
+            $withoutPrice = [];
+            $paidNow = [];
             foreach ($decisions as $n => $d) {
                 $l = $lines[$n] ?? null;
                 if (! $l) {
                     continue;
                 }
                 $key = self::key($l);
+                $free = self::isFree($l);
+                // un omaggio di un prodotto esistente non registra nulla (prima dava «questa riga non ha un prezzo»)
+                if ($free && $d['action'] === 'existing') {
+                    $d['action'] = 'ignore';
+                }
                 if ($d['action'] === 'ignore') {
                     $ignored++;
-                    if ($d['remember']) {
+                    // un omaggio ha spesso lo stesso codice articolo della riga pagata: ricordare «ignora» la farebbe saltare la volta dopo
+                    if ($d['remember'] && ! $free) {
                         self::remember($cid, $inv->supplier_vat, $key, ['action' => 'ignore']);
                     }
 
@@ -288,7 +312,7 @@ final class SupplierInvoiceController extends Controller
 
                     continue;
                 }
-                if ($l['netUnitPrice'] === null || Dec::of($l['netUnitPrice'])->lte(Dec::zero())) {
+                if (! $free && ($l['netUnitPrice'] === null || Dec::of($l['netUnitPrice'])->lte(Dec::zero()))) {
                     $fields["line{$n}"] = 'Questa riga non ha un prezzo: ignorala.';
 
                     continue;
@@ -354,6 +378,19 @@ final class SupplierInvoiceController extends Controller
                     }
                     $newByName[$lk] = $ingId;
                 }
+                if ($free) {
+                    // creato (o già creato da un'altra riga) senza prezzo: lo segnala il riepilogo e il filtro «Senza prezzo»
+                    if (! DB::table('ingredient_prices')->where('ingredient_id', $ingId)->exists() && ! in_array($ingId, $paidNow, true)) {
+                        $withoutPrice[$ingId] = DB::table('ingredients')->where('id', $ingId)->value('name');
+                    }
+                    if ($d['remember'] && ! DB::table('invoice_line_maps')->where('company_id', $cid)->where('supplier_vat', $inv->supplier_vat)->where('match_key', $key)->exists()) {
+                        self::remember($cid, $inv->supplier_vat, $key, ['action' => 'product', 'ingredient_id' => $ingId, 'mode' => $mode, 'package_content' => $content, 'package_unit' => $unit, 'purchase_unit' => $purchase]);
+                    }
+
+                    continue;
+                }
+                $paidNow[] = $ingId;
+                unset($withoutPrice[$ingId]);
                 if (DB::table('ingredient_prices')->where('ingredient_id', $ingId)->where('valid_from', $date)->exists()) {
                     $skipped[] = $l['description'];
                 } else {
@@ -383,7 +420,8 @@ final class SupplierInvoiceController extends Controller
             if ($fields) {
                 throw AppError::badRequest('validation_failed', 'Controlla le righe segnate prima di importare.', ['fields' => $fields]);
             }
-            $summary = ['created' => $created, 'prices' => $prices, 'ignored' => $ignored, 'skipped' => count($skipped), 'skippedLines' => array_slice($skipped, 0, 20)];
+            $summary = ['created' => $created, 'prices' => $prices, 'ignored' => $ignored, 'skipped' => count($skipped), 'skippedLines' => array_slice($skipped, 0, 20),
+                'withoutPrice' => array_values(array_filter($withoutPrice))];
             DB::table('supplier_invoices')->where('id', $id)->update(['status' => 'applied', 'summary' => json_encode($summary, JSON_UNESCAPED_UNICODE), 'applied_by' => $ctx->userId(), 'applied_at' => Clock::now()]);
             Audit::log($cid, $ctx->userId(), 'supplier_invoice', $id, 'applied', $summary);
             $summary['touched'] = array_values(array_unique($touched));
@@ -435,6 +473,23 @@ final class SupplierInvoiceController extends Controller
     }
 
     /** Chiave di abbinamento: il codice articolo del fornitore se c'è, altrimenti la descrizione normalizzata. */
+    /**
+     * NUOVO (R28) — riga in omaggio: merce (non uno sconto/abbuono a sé) con importo zero
+     * o con una dicitura da omaggio nella descrizione.
+     */
+    public static function isFree(array $l): bool
+    {
+        if (($l['kind'] ?? null) !== null || trim((string) ($l['description'] ?? '')) === '') {
+            return false;
+        }
+        $net = $l['netUnitPrice'] ?? null;
+        if ($net === null || Dec::of($net)->lte(Dec::zero())) {
+            return true;
+        }
+
+        return (bool) preg_match('/\b(omagg\w*|gratuit\w*|gratis|in\s+regalo|sconto\s+merce|merce\s+in\s+sconto|campionatura|campion[ei]\s+gratuit\w*)\b/iu', (string) $l['description']);
+    }
+
     private static function key(array $l): string
     {
         if (! empty($l['code'])) {
