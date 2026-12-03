@@ -695,6 +695,9 @@ final class IngredientController extends Controller
             if (DB::table('recipe_components')->where('ingredient_id', $id)->exists()) {
                 throw AppError::conflict('in_use', 'L’ingrediente è usato in almeno una ricetta (anche in revisioni storiche): puoi archiviarlo ma non eliminarlo.');
             }
+            if (DB::table('tasting_menu_items')->where('ingredient_id', $id)->exists()) {
+                throw AppError::conflict('in_use', 'Il prodotto è in almeno un menu degustazione: puoi archiviarlo ma non eliminarlo.');
+            }
             DB::table('ingredient_prices')->where('ingredient_id', $id)->delete();
             DB::table('ingredients')->where('id', $id)->delete();
             Audit::log($cid, $ctx->userId(), 'ingredient', $id, 'deleted', ['code' => $ing->code]);

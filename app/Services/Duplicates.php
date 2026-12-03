@@ -187,6 +187,7 @@ final class Duplicates
             DB::table('ingredient_prices')->where('ingredient_id', $id)->delete(); // stessi giorni: resta il prezzo del prodotto tenuto
             $recipes += DB::table('recipe_components')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             DB::table('menu_items')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
+            DB::table('tasting_menu_items')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             DB::table('order_items')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             DB::table('invoice_line_maps')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             $o = $all[$id];

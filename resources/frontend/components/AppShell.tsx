@@ -30,6 +30,8 @@ const NAV: Array<{ href: string; label: string; icon: string; perm?: string; adm
   { href: '/ordini/menu', label: 'Menu e tavoli', icon: 'list', perm: 'orders.manage' },
   { href: '/statistiche', label: 'Statistiche vendite', icon: 'chart', perm: 'sales.read' },
   { href: '/ricette', label: 'Ricette', icon: 'book', perm: 'recipes.read' },
+  // NUOVO (D45): menu degustazione (feste, tavolate, catering, spesa a persona)
+  { href: '/menu-degustazione', label: 'Menu degustazione', icon: 'utensils', perm: 'recipes.read' },
   { href: '/ingredienti', label: 'Ingredienti', icon: 'box', perm: 'recipes.read' },
   { href: '/strumenti', label: 'Strumenti', icon: 'tool', perm: 'recipes.read' },
   { href: '/utenze', label: 'Utenze', icon: 'bolt', perm: 'tariffs.read' },
@@ -210,6 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     ...agendaQuick,
     ...(!fc ? [] : [
     perms.has('recipes.manage') ? { key: 'r', label: 'Nuova ricetta', hint: 'Piatto o preparazione', icon: 'book', path: '/ricette/nuova' } : null,
+    perms.has('recipes.manage') && hasModule(me, 'menus') ? { key: 'm', label: 'Nuovo menu degustazione', hint: 'Feste, tavolate, catering, spesa a persona', icon: 'utensils', path: '/menu-degustazione/nuovo' } : null,
     perms.has('ingredients.manage') ? { key: 'i', label: 'Nuovo prodotto', hint: 'Ingrediente con il suo prezzo', icon: 'box', path: '/ingredienti', action: 'nuovo-ingrediente' } : null,
     perms.has('imports.manage') && perms.has('ingredients.manage') && perms.has('costs.read')
       ? { key: 'f', label: 'Carica fatture XML', hint: 'Aggiorna i prezzi dalle fatture dei fornitori', icon: 'upload', path: '/importazioni', action: 'fattura' }

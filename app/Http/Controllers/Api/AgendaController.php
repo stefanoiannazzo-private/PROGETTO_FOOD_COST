@@ -69,14 +69,15 @@ class AgendaController extends Controller
         $cid = $ctx->companyId();
         $b = $this->parseBody($req, $this->reservationSchema(true));
         $customer = $this->customerOf($cid, $b['customerId']);
+        $menu = $this->menuColumns($cid, $b, null);
         $service = Agenda::serviceFor($cid, $b['time']);
         $this->checkCapacity($cid, $b['date'], $service, $b['people'], null, $b['force']);
         $id = (string) Str::uuid();
         $over = Agenda::free($cid, $b['date'], $service) < $b['people'];
-        DB::transaction(function () use ($id, $cid, $ctx, $b, $service, $over, $customer) {
+        DB::transaction(function () use ($id, $cid, $ctx, $b, $service, $over, $customer, $menu) {
             DB::table('reservations')->insert([
                 'id' => $id, 'company_id' => $cid, 'customer_id' => $customer->id, 'service' => $service,
-                ...$this->reservationColumns($b), 'over_capacity' => $over,
+                ...$this->reservationColumns($b), ...$menu, 'over_capacity' => $over,
                 'created_by' => $ctx->userId(), 'created_at' => Clock::now(), 'updated_at' => Clock::now(),
             ]);
             // le ultime allergie dichiarate restano sul cliente, per proporle la volta dopo
@@ -85,7 +86,7 @@ class AgendaController extends Controller
             }
             Audit::log($cid, $ctx->userId(), 'reservation', $id, 'created', ['date' => $b['date'], 'time' => $b['time'], 'people' => $b['people'], 'over' => $over]);
         });
-        $mail = $b['sendEmail'] ? $this->sendConfirmation($cid, $id) : 'skipped';
+        $mail = $b['sendEmail'] ? $this->sendConfirmation($cid, $id, $b['attachMenu']) : 'skipped';
 
         return ['id' => $id, 'service' => $service, 'overCapacity' => $over, 'email' => $mail];
     }
@@ -107,7 +108,7 @@ class AgendaController extends Controller
             if ($active) {
                 $this->checkCapacity($cid, $b['date'], $service, $b['people'], $res->id, $b['force']);
             }
-            $data += ['customer_id' => $customer->id, 'service' => $service, ...$this->reservationColumns($b),
+            $data += ['customer_id' => $customer->id, 'service' => $service, ...$this->reservationColumns($b), ...$this->menuColumns($cid, $b, $res),
                 'over_capacity' => $active && Agenda::free($cid, $b['date'], $service, $res->id) < $b['people']];
             if (array_key_exists('allergies', $b)) {
                 DB::table('customers')->where('id', $customer->id)->update(['allergies' => json_encode($b['allergies']), 'allergy_notes' => $b['allergyNotes'] ?? null, 'updated_at' => Clock::now()]);
@@ -117,17 +118,34 @@ class AgendaController extends Controller
             $this->checkCapacity($cid, $res->date, $res->service, (int) $res->people, $res->id, $b['force']);
         }
         DB::table('reservations')->where('id', $res->id)->update($data);
+        $mail = ! empty($b['sendEmail']) && isset($b['date'], $b['time'], $b['people']) && ($b['resendEmail'] ?? false) ? $this->sendConfirmation($cid, $res->id, $b['attachMenu']) : null;
         Audit::log($cid, $ctx->userId(), 'reservation', $res->id, isset($b['status']) && count($data) <= 3 ? 'status' : 'updated', ['status' => $b['status'] ?? null]);
 
-        return ['ok' => true];
+        return ['ok' => true, 'email' => $mail];
     }
 
     public function resend(Request $req, string $id): array
     {
         $ctx = $this->requireCompany($req, 'agenda.manage');
         $res = $this->reservation($ctx->companyId(), $id);
+        $b = $req->getContent() !== '' ? $this->parseBody($req, S::object(['attachMenu' => S::bool()->default(true)])) : ['attachMenu' => true];
 
-        return ['email' => $this->sendConfirmation($ctx->companyId(), $res->id)];
+        return ['email' => $this->sendConfirmation($ctx->companyId(), $res->id, $b['attachMenu'])];
+    }
+
+    /** NUOVO (D45) — PDF del menu proposto in una prenotazione, con i dati della prenotazione. */
+    public function menuPdf(Request $req, string $id)
+    {
+        $ctx = $this->requireCompany($req, 'agenda.read');
+        $cid = $ctx->companyId();
+        $res = $this->reservation($cid, $id);
+        $menu = $res->menu_id ? DB::table('tasting_menus')->where('company_id', $cid)->where('id', $res->menu_id)->first() : null;
+        if (! $menu) {
+            throw AppError::notFound('Menu');
+        }
+        $pdf = \App\Services\Pdf\MenuPdf::render($cid, $this->menuForReservation($menu, $res), $this->pdfReservation($res));
+
+        return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="'.\App\Services\Pdf\MenuPdf::filename($menu).'"', 'Cache-Control' => 'private, no-store']);
     }
 
     /* ------------------------------ impostazioni ------------------------------ */
@@ -258,7 +276,13 @@ class AgendaController extends Controller
             'notes' => S::optText(1000),
             'force' => S::bool()->default(false),
             'sendEmail' => S::bool()->default(true),
+            // NUOVO (D45): menu proposto (null = nessuno) e PDF allegato alla conferma
+            'menuId' => S::uuid()->nullable()->optional(),
+            'attachMenu' => S::bool()->default(true),
         ];
+        if (! $create) {
+            $shape['resendEmail'] = S::bool()->default(false);
+        }
         if (! $create) {
             $shape['status'] = S::enum(['confirmed', 'arrived', 'no_show', 'cancelled'])->optional();
         }
@@ -332,9 +356,9 @@ class AgendaController extends Controller
         return Agenda::label($s);
     }
 
-    private function sendConfirmation(string $cid, string $id): string
+    private function sendConfirmation(string $cid, string $id, bool $attachMenu = true): string
     {
-        $r = DB::table('reservations as r')->join('customers as c', 'c.id', '=', 'r.customer_id')->where('r.id', $id)->first(['r.*', 'c.first_name', 'c.email', 'c.id as cust']);
+        $r = DB::table('reservations as r')->join('customers as c', 'c.id', '=', 'r.customer_id')->where('r.id', $id)->first(['r.*', 'c.first_name', 'c.last_name', 'c.email', 'c.id as cust']);
         if (! $r || ! $r->email) {
             return 'no_email';
         }
@@ -353,13 +377,28 @@ class AgendaController extends Controller
         if ($r->deposit) {
             $lines[] = 'Caparra: '.($r->deposit_amount ? number_format((float) $r->deposit_amount, 2, ',', '.').' €' : 'sì');
         }
+        // NUOVO (D45): menu proposto, con il PDF in allegato
+        $files = [];
+        $menu = $r->menu_id ? DB::table('tasting_menus')->where('company_id', $cid)->where('id', $r->menu_id)->first() : null;
+        if ($menu) {
+            $m = $this->menuForReservation($menu, $r);
+            $lines[] = 'Menu: '.$m->name.($m->price_per_person !== null ? ' ('.number_format((float) $m->price_per_person, 2, ',', '.').' € a persona)' : '');
+            if ($attachMenu) {
+                try {
+                    $files[] = ['name' => \App\Services\Pdf\MenuPdf::filename($menu), 'data' => \App\Services\Pdf\MenuPdf::render($cid, $m, $this->pdfReservation($r)), 'mime' => 'application/pdf'];
+                    $lines[] = 'Trovi il menu completo nel PDF allegato.';
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
+        }
         $lines[] = '';
         $lines[] = 'Per cambiare o annullare la prenotazione contatta direttamente il locale'.($co->phone ? " al {$co->phone}" : '').'.';
         $lines[] = '';
         $lines[] = 'Sui tuoi dati: come ci hai autorizzato a voce, '.$co->name.' conserva il tuo nome, i tuoi contatti e le informazioni che ci hai dato (allergie, intolleranze, esigenze particolari) per gestire le tue prenotazioni. Il servizio è gestito da Ricetta Quadra (Cometoweb srl) per conto del locale. Puoi chiedere in qualsiasi momento di cancellare i tuoi dati con il pulsante qui sotto.';
         $url = Agenda::dataLink($r->cust);
         try {
-            $status = Mailer::send($r->email, "Prenotazione confermata · {$co->name} · {$when}", implode("\n", $lines), ['button' => ['label' => 'Cancella i miei dati', 'url' => $url]]);
+            $status = Mailer::send($r->email, "Prenotazione confermata · {$co->name} · {$when}", implode("\n", $lines), ['button' => ['label' => 'Cancella i miei dati', 'url' => $url], 'attachments' => $files]);
         } catch (\Throwable $e) {
             report($e);
 
@@ -369,6 +408,57 @@ class AgendaController extends Controller
         DB::table('customers')->where('id', $r->cust)->update(['last_email_at' => Clock::now()]);
 
         return $status;
+    }
+
+    /**
+     * NUOVO (D45) — colonne del menu della prenotazione. Assente nel corpo = non toccare; null = nessun menu.
+     * Il nome e il prezzo restano com'erano al momento della scelta (lo storico non cambia se il menu cambia).
+     */
+    private function menuColumns(string $cid, array $b, ?object $res): array
+    {
+        if (! array_key_exists('menuId', $b)) {
+            return [];
+        }
+        if (empty($b['menuId'])) {
+            return ['menu_id' => null, 'menu_name' => null, 'menu_price' => null];
+        }
+        if ($res && $res->menu_id === $b['menuId']) {
+            return []; // stesso menu: prezzo e nome restano quelli concordati
+        }
+        if (! \App\Services\Licensing::has($cid, 'menus')) {
+            throw AppError::forbidden('Il servizio Menu degustazione non è incluso nella licenza.');
+        }
+        $m = DB::table('tasting_menus')->where('company_id', $cid)->where('id', $b['menuId'])->where('status', 'active')->first();
+        if (! $m) {
+            throw AppError::badRequest('invalid_reference', 'Il menu scelto non esiste o è archiviato.', ['fields' => ['menuId' => 'Menu non valido.']]);
+        }
+
+        return ['menu_id' => $m->id, 'menu_name' => $m->name, 'menu_price' => $m->price_per_person];
+    }
+
+    /** Il menu come concordato nella prenotazione (nome e prezzo salvati con la prenotazione). */
+    private function menuForReservation(object $menu, object $r): object
+    {
+        $m = clone $menu;
+        if ($r->menu_name) {
+            $m->name = $r->menu_name;
+        }
+        if ($r->menu_price !== null) {
+            $m->price_per_person = $r->menu_price;
+        }
+
+        return $m;
+    }
+
+    private function pdfReservation(object $r): array
+    {
+        $name = $r->customer_id ? trim(($r->first_name ?? '').' '.($r->last_name ?? '')) : '';
+        if ($name === '' && $r->customer_id) {
+            $c = DB::table('customers')->where('id', $r->customer_id)->first(['first_name', 'last_name']);
+            $name = $c ? trim($c->first_name.' '.$c->last_name) : '';
+        }
+
+        return ['customer' => $name, 'date' => $r->date, 'time' => $r->time, 'people' => (int) $r->people];
     }
 
     private function reservation(string $cid, string $id): object
@@ -424,6 +514,7 @@ class AgendaController extends Controller
             'allergies' => json_decode((string) $r->allergies, true) ?: [], 'allergyNotes' => $r->allergy_notes,
             'deposit' => (bool) $r->deposit, 'depositAmount' => $r->deposit_amount !== null ? (string) $r->deposit_amount : null,
             'notes' => $r->notes, 'status' => $r->status, 'overCapacity' => (bool) $r->over_capacity, 'emailSentAt' => $r->email_sent_at,
+            'menu' => $r->menu_id ? ['id' => $r->menu_id, 'name' => $r->menu_name, 'pricePerPerson' => $r->menu_price !== null ? number_format((float) $r->menu_price, 2, '.', '') : null] : null,
             'customer' => $r->customer_id ? [
                 'id' => $r->customer_id,
                 'firstName' => $r->first_name ?? null, 'lastName' => $r->last_name ?? null, 'phone' => $r->phone ?? null, 'email' => $r->email ?? null,

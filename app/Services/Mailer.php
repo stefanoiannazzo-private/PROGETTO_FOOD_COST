@@ -20,22 +20,28 @@ final class Mailer
         return config('mail.default') === 'smtp' && (string) config('mail.mailers.smtp.host') !== '';
     }
 
-    /** @return 'sent'|'outbox' */
-    /** NUOVO (D40): $opts['button'] = ['label' => …, 'url' => …] aggiunge una versione HTML con un pulsante (il testo semplice resta). */
+    /**
+     * @return 'sent'|'outbox'
+     * NUOVO (D40): $opts['button'] = ['label' => …, 'url' => …] aggiunge una versione HTML con un pulsante (il testo semplice resta).
+     * NUOVO (D45): $opts['attachments'] = [['name' => 'menu.pdf', 'data' => bytes, 'mime' => 'application/pdf'], …]
+     */
     public static function send(string $to, string $subject, string $body, array $opts = []): string
     {
         $html = isset($opts['button']) ? self::html($body, $opts['button']['label'], $opts['button']['url']) : null;
+        $files = array_values(array_filter($opts['attachments'] ?? [], fn ($a) => isset($a['name'], $a['data']) && $a['data'] !== ''));
         if (self::configured()) {
             try {
-                if ($html !== null) {
-                    Mail::send([], [], function ($m) use ($to, $subject, $body, $html) {
-                        $m->to($to)->subject($subject)->html($html)->text($body);
-                    });
-                } else {
-                    Mail::raw($body, function ($m) use ($to, $subject) {
-                        $m->to($to)->subject($subject);
-                    });
-                }
+                Mail::send([], [], function ($m) use ($to, $subject, $body, $html, $files) {
+                    $m->to($to)->subject($subject);
+                    if ($html !== null) {
+                        $m->html($html)->text($body);
+                    } else {
+                        $m->text($body);
+                    }
+                    foreach ($files as $f) {
+                        $m->attachData($f['data'], $f['name'], ['mime' => $f['mime'] ?? 'application/octet-stream']);
+                    }
+                });
             } catch (\Throwable $e) {
                 self::log($to, $subject, 'failed', $e->getMessage());
                 throw $e;
@@ -51,8 +57,14 @@ final class Mailer
         }
         $stamp = str_replace([':', '.'], '-', gmdate('Y-m-d\TH:i:s').'.'.substr((string) microtime(), 2, 3).'Z');
         $file = $dir.'/'.$stamp.'-'.preg_replace('/[^a-z0-9@.]/i', '_', $to).'.eml';
-        file_put_contents($file, "To: {$to}\nSubject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n".($html !== null ? "\n--- HTML ---\n{$html}\n" : ''));
+        $list = $files ? "\n--- Allegati ---\n".implode("\n", array_map(fn ($f) => $f['name'].' ('.strlen($f['data']).' byte)', $files))."\n" : '';
+        file_put_contents($file, "To: {$to}\nSubject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n".($html !== null ? "\n--- HTML ---\n{$html}\n" : '').$list);
         @chmod($file, 0600);
+        foreach ($files as $i => $f) {
+            $att = substr($file, 0, -4).'-'.($i + 1).'-'.preg_replace('/[^a-z0-9.-]/i', '_', $f['name']);
+            file_put_contents($att, $f['data']);
+            @chmod($att, 0600);
+        }
 
         return 'outbox';
     }

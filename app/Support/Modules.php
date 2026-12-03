@@ -52,6 +52,14 @@ final class Modules
             'api' => ['agenda', 'customers'],
             'pages' => ['/agenda', '/clienti'],
         ],
+        // NUOVO (D45): menu degustazione per festività, tavolate, catering e gastronomie, con PDF e scelta in prenotazione
+        'menus' => [
+            'label' => 'Menu degustazione',
+            'description' => 'Menu composti dalle ricette per festività, tavolate, catering e gastronomie: costo a persona, margine, PDF con il logo e menu allegato alla prenotazione.',
+            'requires' => ['food_cost'],
+            'api' => ['menus'],
+            'pages' => ['/menu-degustazione'],
+        ],
         // NUOVO (D41): Ricetta Quadra dentro Claude, ChatGPT e le altre app compatibili MCP
         'assistant' => [
             'label' => 'Assistente AI',

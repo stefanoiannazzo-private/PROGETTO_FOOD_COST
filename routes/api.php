@@ -316,6 +316,7 @@ Route::prefix('/agenda')->controller(\App\Http\Controllers\Api\AgendaController:
     Route::post('/reservations', 'store');
     Route::patch('/reservations/{id}', 'update');
     Route::post('/reservations/{id}/email', 'resend');
+    Route::get('/reservations/{id}/menu.pdf', 'menuPdf');
 });
 Route::prefix('/customers')->controller(\App\Http\Controllers\Api\AgendaController::class)->group(function () {
     Route::get('/', 'customers');
@@ -323,6 +324,22 @@ Route::prefix('/customers')->controller(\App\Http\Controllers\Api\AgendaControll
     Route::get('/{id}', 'customer');
     Route::patch('/{id}', 'updateCustomer');
     Route::delete('/{id}', 'destroyCustomer');
+});
+// NUOVO (D45): Menu degustazione (servizio «menus»)
+Route::prefix('/menus')->controller(\App\Http\Controllers\Api\MenuController::class)->group(function () {
+    Route::get('/', 'index');
+    Route::get('/options', 'options');
+    Route::post('/preview', 'preview');
+    Route::get('/branding', 'branding');
+    Route::put('/branding', 'saveBranding');
+    Route::post('/', 'store');
+    Route::get('/{id}', 'show');
+    Route::put('/{id}', 'update');
+    Route::get('/{id}/pdf', 'pdf');
+    Route::post('/{id}/duplicate', 'duplicate');
+    Route::post('/{id}/archive', 'archive');
+    Route::post('/{id}/restore', 'restore');
+    Route::delete('/{id}', 'destroy');
 });
 Route::get('/public/customer-data/{token}', [\App\Http\Controllers\Api\PublicCustomerDataController::class, 'show']);
 Route::post('/public/customer-data/{token}/erase', [\App\Http\Controllers\Api\PublicCustomerDataController::class, 'erase']);

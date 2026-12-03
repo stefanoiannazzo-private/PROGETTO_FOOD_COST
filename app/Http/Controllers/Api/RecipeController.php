@@ -517,6 +517,9 @@ final class RecipeController extends Controller
             if ($used || $snap) {
                 throw AppError::conflict('in_use', 'La ricetta è usata come semilavorato o ha snapshot di costo: archiviala invece di eliminarla.');
             }
+            if (DB::table('tasting_menu_items')->where('recipe_id', $id)->exists()) {
+                throw AppError::conflict('in_use', 'La ricetta è in almeno un menu degustazione: archiviala invece di eliminarla.');
+            }
             DB::table('recipes')->where('id', $id)->update(['current_revision_id' => null]);
             DB::table('recipes')->where('duplicated_from_id', $id)->update(['duplicated_from_id' => null]);
             DB::table('comparison_group_items')->where('recipe_id', $id)->delete();

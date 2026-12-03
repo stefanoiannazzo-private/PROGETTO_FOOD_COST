@@ -2,8 +2,11 @@
 
 /** NUOVO (D43) — Agenda: tipi, pannello prenotazione, pannello cliente, scelta allergeni, impostazioni. */
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
+import { hasModule } from '@/lib/modules'
+import { euro } from '@/lib/num'
+import { useMe } from '@/lib/session'
 import { AsyncPicker, type PickerOption } from './AsyncPicker'
 import { Drawer, Field, Icon, NumberInput, errorMessage, fieldErrors, useToast } from './ui'
 
@@ -58,6 +61,8 @@ export interface Reservation {
   status: 'confirmed' | 'arrived' | 'no_show' | 'cancelled'
   overCapacity: boolean
   emailSentAt: string | null
+  /** NUOVO (D45): menu degustazione proposto (nome e prezzo come concordati) */
+  menu: { id: string; name: string; pricePerPerson: string | null } | null
   customer: {
     id: string
     firstName: string | null
@@ -78,13 +83,14 @@ export const STATUS_LABELS: Record<Reservation['status'], string> = {
 export const customerName = (c: { firstName: string | null; lastName: string | null } | null) => (c ? [c.lastName, c.firstName].filter(Boolean).join(' ') : 'Cliente cancellato')
 
 /** Etichette di allergie ed esigenze di una prenotazione. */
-export function Needs({ r }: { r: Pick<Reservation, 'allergies' | 'allergyNotes' | 'children' | 'dog' | 'disability'> }) {
+export function Needs({ r }: { r: Pick<Reservation, 'allergies' | 'allergyNotes' | 'children' | 'dog' | 'disability'> & { menu?: Reservation['menu'] } }) {
   const items: Array<[string, string]> = [
     ...r.allergies.map((a) => ['err', allergenLabel(a)] as [string, string]),
     ...(r.allergyNotes ? [['err', r.allergyNotes] as [string, string]] : []),
     ...(r.children ? [['info', r.children === 1 ? '1 bambino' : `${r.children} bambini`] as [string, string]] : []),
     ...(r.dog ? [['', 'cane'] as [string, string]] : []),
     ...(r.disability ? [['', 'disabilità'] as [string, string]] : []),
+    ...('menu' in r && r.menu ? [['accent', `menu: ${r.menu.name}`] as [string, string]] : []),
   ]
   if (!items.length) return null
   return (
@@ -273,7 +279,15 @@ export function ReservationDrawer({ date, initial, onClose, onSaved }: { date: s
     depositAmount: initial?.depositAmount ?? (null as string | null),
     notes: initial?.notes ?? '',
     sendEmail: !initial,
+    // NUOVO (D45): menu degustazione proposto, con il PDF allegato alla conferma
+    withMenu: !!initial?.menu,
+    menuId: initial?.menu?.id ?? (null as string | null),
+    attachMenu: true,
+    resendEmail: false,
   })
+  const { data: me } = useMe()
+  const menusOn = hasModule(me, 'menus')
+  const menus = useQuery({ queryKey: ['menus', 'options'], queryFn: () => api.get<{ data: MenuOption[] }>('/menus/options'), enabled: menusOn, staleTime: 60_000 })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<string | null>(null)
@@ -309,11 +323,17 @@ export function ReservationDrawer({ date, initial, onClose, onSaved }: { date: s
       notes: v.notes.trim() || null,
       force,
       sendEmail: v.sendEmail && !!customer.email,
+      ...(menusOn || initial?.menu ? { menuId: v.withMenu ? v.menuId : null, attachMenu: v.attachMenu, resendEmail: v.resendEmail && !!customer.email } : {}),
+    }
+    if (v.withMenu && !v.menuId) {
+      setBusy(false)
+      setErrors({ menuId: 'Scegli il menu da proporre.' })
+      return
     }
     try {
       if (initial) {
-        await api.patch(`/agenda/reservations/${initial.id}`, body)
-        toast('Prenotazione aggiornata.')
+        const r = await api.patch<{ email: string | null }>(`/agenda/reservations/${initial.id}`, body)
+        toast(r.email === 'sent' || r.email === 'outbox' ? 'Prenotazione aggiornata, conferma inviata di nuovo.' : 'Prenotazione aggiornata.')
       } else {
         const r = await api.post<{ email: string }>('/agenda/reservations', body)
         toast(r.email === 'sent' || r.email === 'outbox' ? 'Prenotazione salvata, email di conferma inviata.' : 'Prenotazione salvata.')
@@ -475,17 +495,40 @@ export function ReservationDrawer({ date, initial, onClose, onSaved }: { date: s
             </div>
             {errors.depositAmount ? <span className="error">{errors.depositAmount}</span> : null}
           </div>
+          {menusOn || initial?.menu ? (
+            <MenuChoice
+              options={menus.data?.data ?? []}
+              loading={menus.isLoading}
+              current={initial?.menu ?? null}
+              people={Number(v.people) || 0}
+              value={v}
+              error={errors.menuId}
+              onChange={(p) => set(p)}
+            />
+          ) : null}
           <Field label="Note" htmlFor="rs-notes">
             <textarea id="rs-notes" className="input" rows={2} maxLength={1000} value={v.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>
           {!initial ? (
             customer?.email ? (
-              <label className="checkbox small">
-                <input type="checkbox" checked={v.sendEmail} onChange={(e) => set({ sendEmail: e.target.checked })} /> Invia la conferma a {customer.email}
-              </label>
+              <div className="stack" style={{ gap: 6 }}>
+                <label className="checkbox small">
+                  <input type="checkbox" checked={v.sendEmail} onChange={(e) => set({ sendEmail: e.target.checked })} /> Invia la conferma a {customer.email}
+                </label>
+                {v.withMenu && v.menuId && v.sendEmail ? (
+                  <label className="checkbox small">
+                    <input type="checkbox" checked={v.attachMenu} onChange={(e) => set({ attachMenu: e.target.checked })} /> Allega il menu in PDF
+                  </label>
+                ) : null}
+              </div>
             ) : customer ? (
               <div className="small faint">Il cliente non ha l’email: nessuna conferma automatica.</div>
             ) : null
+          ) : customer?.email ? (
+            <label className="checkbox small">
+              <input type="checkbox" checked={v.resendEmail} onChange={(e) => set({ resendEmail: e.target.checked })} /> Dopo il salvataggio invia di nuovo la conferma a {customer.email}
+              {v.withMenu && v.menuId ? ' con il menu in PDF' : ''}
+            </label>
           ) : null}
           {error ? (
             <div className="alert err" role="alert">
@@ -496,6 +539,85 @@ export function ReservationDrawer({ date, initial, onClose, onSaved }: { date: s
       </Drawer>
       {newCustomer !== null ? <CustomerDrawer initialName={newCustomer} onClose={() => setNewCustomer(null)} onSaved={(c) => choose(c)} /> : null}
     </>
+  )
+}
+
+/* -------------------- NUOVO (D45): menu degustazione proposto -------------------- */
+
+export interface MenuOption {
+  id: string
+  name: string
+  kind: string
+  kindLabel: string
+  pricePerPerson: string | null
+  minGuests: number | null
+  validFrom: string | null
+  validTo: string | null
+  current: boolean
+}
+
+function MenuChoice({
+  options,
+  loading,
+  current,
+  people,
+  value,
+  error,
+  onChange,
+}: {
+  options: MenuOption[]
+  loading: boolean
+  current: Reservation['menu']
+  people: number
+  value: { withMenu: boolean; menuId: string | null }
+  error?: string
+  onChange: (p: { withMenu?: boolean; menuId?: string | null }) => void
+}) {
+  // il menu già concordato resta scelto con il suo prezzo anche se nel frattempo è cambiato o è stato archiviato
+  const list = current && !options.some((o) => o.id === current.id) ? [{ id: current.id, name: current.name, pricePerPerson: current.pricePerPerson, minGuests: null, current: true } as MenuOption, ...options] : options
+  const chosen = list.find((o) => o.id === value.menuId) ?? null
+  const price = chosen?.id === current?.id ? (current?.pricePerPerson ?? null) : (chosen?.pricePerPerson ?? null)
+  return (
+    <div className="field">
+      <label>Menu degustazione</label>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <div className="seg" role="group" aria-label="Proporre un menu">
+          <button type="button" aria-pressed={!value.withMenu} onClick={() => onChange({ withMenu: false })}>
+            No
+          </button>
+          <button type="button" aria-pressed={value.withMenu} onClick={() => onChange({ withMenu: true, menuId: value.menuId ?? (list.length === 1 ? list[0]!.id : null) })}>
+            Sì
+          </button>
+        </div>
+        {value.withMenu ? (
+          <select className="input" style={{ flex: '1 1 220px', width: 'auto' }} value={value.menuId ?? ''} onChange={(e) => onChange({ menuId: e.target.value || null })} aria-label="Menu" aria-invalid={!!error}>
+            <option value="">{loading ? 'Caricamento…' : list.length ? 'Scegli il menu…' : 'Nessun menu pronto'}</option>
+            {list.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+                {(o.id === current?.id ? current.pricePerPerson : o.pricePerPerson) ? ` · ${euro(o.id === current?.id ? current.pricePerPerson : o.pricePerPerson)} a persona` : ''}
+                {!o.current ? ' (fuori periodo)' : ''}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
+      {error ? <span className="error">{error}</span> : null}
+      {value.withMenu && chosen ? (
+        <div className="small faint" style={{ marginTop: 6 }}>
+          {price && people > 0 ? `${people} × ${euro(price)} = ${euro(Number(price) * people)} · ` : ''}
+          {chosen.minGuests && people > 0 && people < chosen.minGuests ? <span style={{ color: 'var(--warn)' }}>il menu è pensato per almeno {chosen.minGuests} persone · </span> : null}
+          <a className="link" href={`/api/menus/${chosen.id}/pdf`} target="_blank" rel="noreferrer">
+            Vedi il PDF
+          </a>
+        </div>
+      ) : null}
+      {value.withMenu && !loading && !list.length ? (
+        <div className="small faint" style={{ marginTop: 6 }}>
+          Prepara i menu in <a className="link" href="/menu-degustazione">Menu degustazione</a>.
+        </div>
+      ) : null}
+    </div>
   )
 }
 
