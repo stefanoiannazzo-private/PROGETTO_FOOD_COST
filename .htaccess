@@ -7,7 +7,8 @@ Options -Indexes -MultiViews
 DirectoryIndex index.php
 
 # nessun file nascosto (.env, .git, .htaccess…) né file di progetto servito direttamente
-<FilesMatch "^\.">
+# (tranne .well-known: metadati OAuth dell'Assistente AI, serviti da Laravel — la cartella non esiste sul disco)
+<FilesMatch "^\.(?!well-known$)">
     Require all denied
 </FilesMatch>
 <FilesMatch "\.(env|log|sql|sqlite|lock|md|xml|yml|yaml|json|neon|sh|bat|ps1)$">

@@ -24,9 +24,24 @@ final class OAuth
     public const CODE_TTL = 300;                 // 5 minuti
     public const REQUEST_TTL = 30 * 60;          // 30 minuti per accedere e dare il consenso
 
+    /**
+     * Indirizzo pubblico del server: quello di APP_URL, ma con il nome con cui il client ci ha chiamati se è lo stesso
+     * dominio con o senza «www.» (il dominio nudo reindirizza al www: i metadati devono combaciare con l'indirizzo usato).
+     */
     public static function issuer(): string
     {
-        return (string) config('foodcost.app_url');
+        $base = rtrim((string) config('foodcost.app_url'), '/');
+        $p = parse_url($base);
+        $req = app()->bound('request') ? request() : null;
+        if ($req && ! empty($p['host'])) {
+            $host = strtolower((string) $req->getHost());
+            $bare = (string) preg_replace('/^www\./', '', strtolower($p['host']));
+            if ($host !== strtolower($p['host']) && in_array($host, [$bare, 'www.'.$bare], true)) {
+                return ($p['scheme'] ?? 'https').'://'.$host.(isset($p['port']) ? ':'.$p['port'] : '');
+            }
+        }
+
+        return $base;
     }
 
     /** Indirizzo canonico del server MCP (audience dei token). */

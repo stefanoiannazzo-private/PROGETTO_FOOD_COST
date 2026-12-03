@@ -115,6 +115,18 @@ class McpTest extends TestCase
         $this->assertSame(400, $this->call('POST', '/oauth/register', [], [], [], ['CONTENT_TYPE' => 'application/json'], json_encode(['redirect_uris' => ['javascript:alert(1)']]))->getStatusCode());
     }
 
+    public function test_metadati_con_il_nome_usato_dal_client(): void
+    {
+        $base = parse_url((string) config('foodcost.app_url'));
+        $www = 'www.'.preg_replace('/^www\./', '', $base['host']);
+        $port = isset($base['port']) ? ':'.$base['port'] : '';
+        $r = $this->call('GET', "http://{$www}{$port}/.well-known/oauth-authorization-server");
+        $this->assertStringContainsString('://'.$www, $r->json('issuer'));
+        $this->assertStringContainsString('://'.$www, $this->call('GET', "http://{$www}{$port}/.well-known/oauth-protected-resource/mcp")->json('resource'));
+        // un dominio diverso non viene mai usato
+        $this->assertStringNotContainsString('evil.example', $this->call('GET', 'http://evil.example/.well-known/oauth-authorization-server')->json('issuer'));
+    }
+
     public function test_collegamento_completo_e_strumenti(): void
     {
         $t = $this->connect();
