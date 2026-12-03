@@ -19,7 +19,7 @@ final class ReadTools
     public static function all(): array
     {
         return [
-            new Tool('info_locale', 'Il mio locale', 'Dati del locale collegato: nome, chi sta usando l’assistente, ruolo, se vede i costi, licenza e servizi inclusi, data di oggi. Usalo all’inizio se non sai in che locale stai lavorando.',
+            new Tool('info_locale', 'Il mio locale', 'Dati del locale collegato: nome, chi sta usando l’assistente, ruolo, se vede i costi, licenza e servizi inclusi, data di oggi.',
                 ['properties' => new \stdClass()], fn (Api $api, array $a) => self::info($api)),
 
             new Tool('cerca_prodotti', 'Cerca prodotti', 'Cerca tra i prodotti (ingredienti e materiali acquistati) per nome, codice o fornitore. Restituisce id, fornitore, prezzo attuale (al kg, al litro o al pezzo e della confezione), data dell’ultimo acquisto e preferito. I preferiti e i comprati più di recente vengono per primi.',
@@ -33,7 +33,7 @@ final class ReadTools
             new Tool('dettaglio_prodotto', 'Scheda prodotto', 'Scheda di un prodotto: come si compra (confezione, peso del pezzo), fornitore, prezzo attuale, storico dei prezzi pagati con data e fornitore, ricette in cui è usato.',
                 ['properties' => ['prodotto_id' => self::UUID], 'required' => ['prodotto_id']], fn (Api $api, array $a) => self::product($api, $a), ui: 'ui://ricettaquadra/prodotto.html'),
 
-            new Tool('confronta_prezzi', 'Confronta prezzi', 'Confronta il prezzo al kg (o al litro o al pezzo) dei prodotti che corrispondono a una ricerca, anche di fornitori diversi, dal più conveniente. Utile per «quale gorgonzola mi conviene?».',
+            new Tool('confronta_prezzi', 'Confronta prezzi', 'Confronta il prezzo al kg (o al litro o al pezzo) dei prodotti che corrispondono a una ricerca, anche di fornitori diversi, dal più conveniente. Esempio: «quale gorgonzola mi conviene?».',
                 ['properties' => ['testo' => ['type' => 'string', 'description' => 'Cosa confrontare (es. «gorgonzola», «mozzarella fior di latte»)']], 'required' => ['testo']],
                 fn (Api $api, array $a) => self::compare($api, $a), ui: 'ui://ricettaquadra/prodotti.html'),
 

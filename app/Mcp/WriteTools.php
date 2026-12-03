@@ -17,7 +17,7 @@ final class WriteTools
 {
     private const UUID = ['type' => 'string', 'pattern' => '^[0-9a-fA-F-]{36}$'];
 
-    private const CONFIRM = ['type' => 'boolean', 'description' => 'true solo dopo che la persona ha visto l’anteprima e ha detto sì. Senza, lo strumento mostra solo l’anteprima.'];
+    private const CONFIRM = ['type' => 'boolean', 'description' => 'true per salvare. Senza, lo strumento restituisce solo l’anteprima e non salva nulla.'];
 
     private const COMPONENT = ['type' => 'object', 'properties' => [
         'prodotto_id' => self::UUID + ['description' => 'Prodotto (da cerca_prodotti)'],
@@ -30,7 +30,7 @@ final class WriteTools
     public static function all(): array
     {
         return [
-            new Tool('registra_prezzo', 'Registra un prezzo', 'Registra un nuovo prezzo pagato per un prodotto (senza IVA), valido da una data: aggiorna i costi di tutte le ricette che lo usano. Il prezzo è per la confezione con cui il prodotto è registrato (vedi dettaglio_prodotto), salvo indicare un’altra confezione della stessa grandezza. Prima mostra l’anteprima.',
+            new Tool('registra_prezzo', 'Registra un prezzo', 'Registra un nuovo prezzo pagato per un prodotto (senza IVA), valido da una data: aggiorna i costi di tutte le ricette che lo usano. Il prezzo è per la confezione con cui il prodotto è registrato (indicata nella scheda del prodotto), salvo indicare un’altra confezione della stessa grandezza. Prima mostra l’anteprima.',
                 ['properties' => [
                     'prodotto_id' => self::UUID,
                     'prezzo' => ['type' => 'number', 'minimum' => 0, 'description' => 'Prezzo senza IVA della confezione'],
@@ -87,7 +87,7 @@ final class WriteTools
                     'required' => ['ricetta_id', 'prezzo_con_iva']],
                 fn (Api $api, array $a) => self::menuPrice($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html'),
 
-            new Tool('carica_fattura', 'Carica una fattura', 'Legge una fattura elettronica del fornitore (XML FatturaPA; anche .p7m o .zip in base64) e restituisce le righe con la proposta per ognuna: prodotto esistente, nuovo prodotto o da ignorare. Non registra ancora nessun prezzo: per farlo usa conferma_fattura.',
+            new Tool('carica_fattura', 'Carica una fattura', 'Legge una fattura elettronica del fornitore (XML FatturaPA; anche .p7m o .zip in base64) e restituisce le righe con la proposta per ognuna: prodotto esistente, nuovo prodotto o da ignorare. Non registra prezzi: la registrazione è un passo separato, con lo strumento conferma_fattura.',
                 ['properties' => [
                     'contenuto_xml' => ['type' => 'string', 'description' => 'Testo XML della fattura'],
                     'file_base64' => ['type' => 'string', 'description' => 'In alternativa: il file (.xml, .xml.p7m, .zip) codificato in base64'],
