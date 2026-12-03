@@ -311,6 +311,21 @@ final class PlatformController extends Controller
         return $res;
     }
 
+    /** NUOVO (D45) — 16 ricette di prova (antipasti, primi, secondi, dessert) per provare i menu degustazione: solo aggiunte. */
+    public function demoMenuRecipes(Request $req, string $id): array
+    {
+        $auth = $this->requirePlatformAdmin($req);
+        $id = $this->uuid($id);
+        $c = DB::table('companies')->where('id', $id)->first(['id', 'archived_at']);
+        if (! $c || $c->archived_at !== null) {
+            throw AppError::notFound('Azienda');
+        }
+        $res = DB::transaction(fn () => \App\Support\DemoMenuRecipes::fill($id, $auth->user));
+        Audit::log($id, $auth->userId(), 'company', $id, 'demo_menu_recipes', ['products' => $res['products'], 'recipes' => $res['recipes']]);
+
+        return $res;
+    }
+
     public function updateCompany(Request $req, string $id): array
     {
         $auth = $this->requirePlatformAdmin($req);

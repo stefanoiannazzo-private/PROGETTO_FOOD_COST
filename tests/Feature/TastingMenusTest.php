@@ -205,4 +205,25 @@ class TastingMenusTest extends TestCase
         $m = $this->ok($this->a->get("/api/menus/{$copy}"));
         $this->assertSame(['Menu di Natale (copia)', 5, '10'], [$m['name'], count($m['items']), $m['costs']['perPerson']['total']]);
     }
+
+    public function test_ricette_di_prova_per_i_menu(): void
+    {
+        $this->createUser('sa@mn.test', 'Super', true);
+        $sa = $this->loginAs('sa@mn.test');
+        $this->assertSame(403, $this->a->post("/api/platform/companies/{$this->company}/demo-menu-recipes")->status);
+        $r = $this->ok($sa->post("/api/platform/companies/{$this->company}/demo-menu-recipes"));
+        $this->assertSame([16, []], [$r['recipes'], $r['skipped']]);
+        $this->assertSame(55, $r['products'] + $r['reused']);
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Farina 00')->count());
+        $list = $this->ok($this->a->get('/api/recipes?pageSize=100&status=active'))['data'];
+        $demo = array_filter($list, fn ($x) => in_array($x['category'], ['Antipasti', 'Primi', 'Secondi', 'Dessert'], true));
+        $this->assertCount(16, $demo);
+        foreach ($demo as $x) {
+            $this->assertTrue($x['cost']['complete'], $x['title']);
+            $this->assertNotNull($x['cost']['costPerPortion'], $x['title']);
+        }
+        // seconda volta: niente doppioni
+        $again = $this->ok($sa->post("/api/platform/companies/{$this->company}/demo-menu-recipes"));
+        $this->assertSame([0, 0, 16], [$again['recipes'], $again['products'], count($again['skipped'])]);
+    }
 }

@@ -176,6 +176,7 @@ export function CompanyCardDrawer({ companyId, onClose }: { companyId: string; o
             <div className="muted">{c.promoter ? `Presentata da ${c.promoter.name} (codice ${c.promoter.code})` : 'Nessun promotore.'}</div>
           </div>
           {c.empty && !c.archived ? <DemoDataBox companyId={c.id} onDone={() => void qc.invalidateQueries({ queryKey: ['platform'] })} /> : null}
+          {!c.archived ? <DemoMenuRecipesBox companyId={c.id} onDone={() => void qc.invalidateQueries({ queryKey: ['platform'] })} /> : null}
         </div>
       )}
     </Drawer>
@@ -224,6 +225,55 @@ function DemoDataBox({ companyId, onDone }: { companyId: string; onDone: () => v
             }}
           >
             {busy ? <span className="spinner" /> : null} Sì, riempi
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** NUOVO (D45) — 16 ricette di prova per i menu degustazione (solo aggiunte: prodotti con lo stesso nome riusati, ricette già presenti saltate). */
+function DemoMenuRecipesBox({ companyId, onDone }: { companyId: string; onDone: () => void }) {
+  const toast = useToast()
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  return (
+    <>
+      <div className="section-title">Ricette di prova per i menu</div>
+      <p className="small muted" style={{ margin: 0 }}>
+        Aggiunge 16 ricette attive (4 antipasti, 4 primi, 4 secondi, 4 dessert) con porzioni e prezzo in menu, e i prodotti che mancano con un prezzo di esempio. Non cancella e non modifica nulla:
+        i prodotti con lo stesso nome vengono riusati, le ricette già presenti saltate. Solo per aziende di prova.
+      </p>
+      {!ask ? (
+        <div>
+          <button className="btn sm" onClick={() => setAsk(true)}>
+            Aggiungi le ricette di prova
+          </button>
+        </div>
+      ) : (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <span className="small">Confermi? È un’azienda di prova?</span>
+          <button className="btn sm" disabled={busy} onClick={() => setAsk(false)}>
+            Annulla
+          </button>
+          <button
+            className="btn sm primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                const r = await api.post<{ products: number; reused: number; recipes: number; skipped: string[] }>(`/platform/companies/${companyId}/demo-menu-recipes`, {})
+                toast(`Create ${r.recipes} ricette e ${r.products} prodotti (${r.reused} già presenti riusati).${r.skipped.length ? ` Già presenti: ${r.skipped.length}.` : ''}`)
+                setAsk(false)
+                onDone()
+              } catch (e) {
+                toast(errorMessage(e), 'err')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? <span className="spinner" /> : null} Sì, aggiungi
           </button>
         </div>
       )}
