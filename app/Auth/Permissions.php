@@ -31,17 +31,20 @@ final class Permissions
         'orders.kitchen' => 'Vedere e preparare le comande della postazione',
         'orders.manage' => 'Configurare menu, tavoli e postazioni',
         'sales.read' => 'Consultare le statistiche di vendita',
+        // NUOVO (D43): Agenda
+        'agenda.read' => 'Consultare prenotazioni e clienti',
+        'agenda.manage' => 'Inserire e modificare prenotazioni e clienti',
     ];
 
     public const ROLE_PERMISSIONS = [
-        'manager' => ['recipes.read', 'recipes.manage', 'costs.read', 'snapshots.create', 'ingredients.manage', 'equipment.manage', 'tariffs.read', 'employees.read'],
+        'manager' => ['recipes.read', 'recipes.manage', 'costs.read', 'snapshots.create', 'ingredients.manage', 'equipment.manage', 'tariffs.read', 'employees.read', 'agenda.read', 'agenda.manage'],
         'operator' => ['recipes.read'],
-        'waiter' => ['orders.take'],
+        'waiter' => ['orders.take', 'agenda.read', 'agenda.manage'],
         'kitchen' => ['orders.kitchen', 'recipes.read'],
     ];
 
     /** Permessi concedibili oltre al ruolo. */
-    public const GRANTABLE = ['costs.read', 'salaries.read', 'tariffs.read', 'tariffs.manage', 'employees.read', 'employees.manage', 'imports.manage', 'ingredients.manage', 'snapshots.create', 'orders.take', 'orders.kitchen', 'orders.manage', 'sales.read'];
+    public const GRANTABLE = ['costs.read', 'salaries.read', 'tariffs.read', 'tariffs.manage', 'employees.read', 'employees.manage', 'imports.manage', 'ingredients.manage', 'snapshots.create', 'orders.take', 'orders.kitchen', 'orders.manage', 'sales.read', 'agenda.read', 'agenda.manage'];
 
     public static function all(): array
     {
@@ -66,6 +69,9 @@ final class Permissions
         }
         if (isset($set['tariffs.manage'])) {
             $set['tariffs.read'] = true;
+        }
+        if (isset($set['agenda.manage'])) {
+            $set['agenda.read'] = true;
         }
         $list = array_keys($set);
         sort($list, SORT_STRING);

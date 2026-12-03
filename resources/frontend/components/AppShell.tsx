@@ -22,6 +22,9 @@ import { trackPath } from '@/lib/nav-history'
 const NAV: Array<{ href: string; label: string; icon: string; perm?: string; adminOnly?: boolean }> = [
   { href: '/', label: 'Dashboard', icon: 'home', perm: 'recipes.read' },
   // NUOVO: area Ordini
+  // NUOVO (D43): prenotazioni e clienti
+  { href: '/agenda', label: 'Agenda', icon: 'calendar', perm: 'agenda.read' },
+  { href: '/clienti', label: 'Clienti', icon: 'users', perm: 'agenda.read' },
   { href: '/sala', label: 'Sala', icon: 'tables', perm: 'orders.take' },
   { href: '/cucina', label: 'Cucina e bancone', icon: 'flame', perm: 'orders.kitchen' },
   { href: '/ordini/menu', label: 'Menu e tavoli', icon: 'list', perm: 'orders.manage' },
@@ -106,10 +109,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       return
     }
     if (!hasModule(me, 'food_cost')) {
-      router.replace('/assistenza')
+      router.replace(hasModule(me, 'agenda') && p.has('agenda.read') ? '/agenda' : '/assistenza')
       return
     }
-    router.replace(p.has('orders.take') ? '/sala' : p.has('orders.kitchen') ? '/cucina' : p.has('orders.manage') ? '/ordini/menu' : '/assistenza')
+    router.replace(p.has('orders.take') ? '/sala' : p.has('orders.kitchen') ? '/cucina' : p.has('orders.manage') ? '/ordini/menu' : p.has('agenda.read') ? '/agenda' : '/assistenza')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.company?.id, pathname])
 
@@ -196,18 +199,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const sections = me.company ? NAV.filter((n) => (!n.perm || perms.has(n.perm)) && (!n.adminOnly || me.role === 'admin') && hasModule(me, moduleForPath(n.href))) : []
   // NUOVO: camerieri e cucina (senza ricette) hanno in basso le pagine operative; così anche una licenza senza Food cost
   const opsOnly = (!perms.has('recipes.read') && !perms.has('costs.read')) || !hasModule(me, 'food_cost')
-  const opsTabs = sections.filter((n) => ['/sala', '/cucina', '/ordini/menu', '/assistenza', '/impostazioni'].includes(n.href))
+  const opsTabs = sections.filter((n) => ['/sala', '/agenda', '/cucina', '/ordini/menu', '/assistenza', '/impostazioni'].includes(n.href))
   const mainTabs = opsOnly ? opsTabs.slice(0, 2) : [NAV.find((n) => n.href === '/ricette')!, { ...NAV.find((n) => n.href === '/ingredienti')!, label: 'Prodotti' }]
   const fourth = opsOnly ? (opsTabs[2] ?? opsTabs[opsTabs.length - 1] ?? NAV[0]!) : me.role === 'admin' && hasModule(me, 'profitability') ? NAV.find((n) => n.href === '/redditivita')! : NAV[0]!
   const fc = hasModule(me, 'food_cost')
-  const quick = !fc ? [] : [
+  // NUOVO (D43): nuova prenotazione dal «+»
+  const agendaQuick = perms.has('agenda.manage') && hasModule(me, 'agenda') ? [{ key: 'p', label: 'Nuova prenotazione', hint: 'Cliente, giorno, ora e persone', icon: 'calendar', path: '/agenda', action: 'nuova-prenotazione' }] : []
+  const quick = [
+    ...agendaQuick,
+    ...(!fc ? [] : [
     perms.has('recipes.manage') ? { key: 'r', label: 'Nuova ricetta', hint: 'Piatto o preparazione', icon: 'book', path: '/ricette/nuova' } : null,
     perms.has('ingredients.manage') ? { key: 'i', label: 'Nuovo prodotto', hint: 'Ingrediente con il suo prezzo', icon: 'box', path: '/ingredienti', action: 'nuovo-ingrediente' } : null,
     perms.has('imports.manage') && perms.has('ingredients.manage') && perms.has('costs.read')
       ? { key: 'f', label: 'Carica fatture XML', hint: 'Aggiorna i prezzi dalle fatture dei fornitori', icon: 'upload', path: '/importazioni', action: 'fattura' }
       : null,
     perms.has('tariffs.manage') ? { key: 't', label: 'Nuova tariffa', hint: 'Luce, gas o acqua', icon: 'bolt', path: '/utenze', action: 'nuova-tariffa' } : null,
-  ].filter((q): q is NonNullable<typeof q> => q !== null)
+  ].filter((q): q is NonNullable<typeof q> => q !== null)),
+  ]
   const bottomNav = !!me.company
 
   return (

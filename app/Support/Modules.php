@@ -44,6 +44,14 @@ final class Modules
             'api' => ['sales'],
             'pages' => ['/statistiche'],
         ],
+        // NUOVO (D43): prenotazioni e anagrafica clienti, con i posti di Sala e tavoli
+        'agenda' => [
+            'label' => 'Agenda',
+            'description' => 'Prenotazioni per pranzo e cena con i posti disponibili, anagrafica clienti con allergie ed esigenze, email di conferma.',
+            'requires' => [],
+            'api' => ['agenda', 'customers'],
+            'pages' => ['/agenda', '/clienti'],
+        ],
         // NUOVO (D41): Ricetta Quadra dentro Claude, ChatGPT e le altre app compatibili MCP
         'assistant' => [
             'label' => 'Assistente AI',

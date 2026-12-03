@@ -1083,3 +1083,42 @@ span.ellipsis.topbar-company { display: inline-block; }
 .oa-company.on { border-color: var(--accent); }
 .oa-company.off { opacity: 0.6; cursor: not-allowed; }
 .oa-company input { margin-top: 3px; }
+
+/* NUOVO (D43): Agenda */
+.ag-head .card-body { gap: 10px; }
+.ag-prev svg { transform: rotate(180deg); }
+.ag-date { display: inline-block; }
+.ag-date::first-letter { text-transform: uppercase; }
+.ag-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ag-day { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; cursor: pointer; color: var(--text-2); }
+.ag-day[aria-pressed='true'] { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ag-day-n { font-size: 12px; font-weight: 600; color: var(--text); }
+.ag-seats { font-size: 24px; font-weight: 650; }
+.ag-seats .muted { font-size: 14px; font-weight: 400; }
+.ag-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.ag-bar span { display: block; height: 100%; background: var(--ok, #1d9e75); border-radius: 3px; }
+.ag-bar.warn span { background: var(--warn); }
+.ag-bar.full span { background: var(--err); }
+.ag-list { overflow: hidden; }
+.ag-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.ag-row:last-child { border-bottom: 0; }
+.ag-row.cancelled, .ag-row.no_show { opacity: 0.6; }
+.ag-row-main { display: flex; gap: 12px; align-items: flex-start; flex: 1; min-width: 0; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ag-row-main.static { cursor: default; }
+.ag-time { font-weight: 650; min-width: 48px; padding-top: 1px; }
+.ag-name { display: block; font-weight: 600; }
+.ag-sub { display: block; }
+.ag-needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ag-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ag-closed { display: grid; grid-template-columns: 60px 1fr 1fr; gap: 6px 10px; align-items: center; }
+.ag-services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+@media (max-width: 640px) {
+  .ag-services { gap: 8px; }
+  .ag-services .card-body { padding: 10px 12px; }
+  .ag-seats { font-size: 20px; }
+  .ag-day-u { display: none; }
+  .ag-row { flex-direction: column; align-items: stretch; }
+  .ag-actions { justify-content: flex-start; }
+  .ag-day { padding: 5px 2px; }
+  .ag-day .small { font-size: 11px; }
+}

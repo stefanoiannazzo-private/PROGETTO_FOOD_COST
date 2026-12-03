@@ -304,3 +304,23 @@ Route::post('/oauth/requests/{id}/approve', [\App\Http\Controllers\Api\OAuthCons
 Route::post('/oauth/requests/{id}/deny', [\App\Http\Controllers\Api\OAuthConsentController::class, 'deny']);
 Route::get('/oauth/connections', [\App\Http\Controllers\Api\OAuthConsentController::class, 'connections']);
 Route::delete('/oauth/connections/{grantId}', [\App\Http\Controllers\Api\OAuthConsentController::class, 'disconnect']);
+
+// NUOVO (D43): Agenda (prenotazioni e clienti)
+Route::prefix('/agenda')->controller(\App\Http\Controllers\Api\AgendaController::class)->group(function () {
+    Route::get('/day', 'day');
+    Route::get('/range', 'range');
+    Route::get('/settings', 'settings');
+    Route::put('/settings', 'saveSettings');
+    Route::post('/reservations', 'store');
+    Route::patch('/reservations/{id}', 'update');
+    Route::post('/reservations/{id}/email', 'resend');
+});
+Route::prefix('/customers')->controller(\App\Http\Controllers\Api\AgendaController::class)->group(function () {
+    Route::get('/', 'customers');
+    Route::post('/', 'storeCustomer');
+    Route::get('/{id}', 'customer');
+    Route::patch('/{id}', 'updateCustomer');
+    Route::delete('/{id}', 'destroyCustomer');
+});
+Route::get('/public/customer-data/{token}', [\App\Http\Controllers\Api\PublicCustomerDataController::class, 'show']);
+Route::post('/public/customer-data/{token}/erase', [\App\Http\Controllers\Api\PublicCustomerDataController::class, 'erase']);

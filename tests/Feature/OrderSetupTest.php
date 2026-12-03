@@ -28,7 +28,7 @@ class OrderSetupTest extends TestCase
         $this->assertStringContainsString('/menu/', $r['settings']['publicUrl']);
         // i nuovi ruoli non vedono costi né ricette da modificare
         $cam = $this->ok($this->loginAs('cam@o.test')->get('/api/auth/me'));
-        $this->assertSame(['orders.take'], $cam['permissions']);
+        $this->assertSame(['agenda.manage', 'agenda.read', 'orders.take'], $cam['permissions']);
         $this->assertSame(['orders.kitchen', 'recipes.read'], $this->ok($this->loginAs('cuoco@o.test')->get('/api/auth/me'))['permissions']);
     }
 
