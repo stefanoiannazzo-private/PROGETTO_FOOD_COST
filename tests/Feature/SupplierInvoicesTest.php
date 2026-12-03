@@ -143,6 +143,13 @@ class SupplierInvoicesTest extends TestCase
         $this->assertCount(6, $inv['lines']);
         $this->assertSame('MOZZ. FIORDILATTE FILONE LOTTO 4455', $inv['lines'][0]['description']);
 
+        // caricata davvero (XML windows-1252 con «à»): niente «Errore interno», l'XML si salva in UTF-8
+        $r = $this->ok($this->upload(['IT01234567890_cp1252.xml.p7m' => $der, 'danneggiata.xml.p7m' => $bad]));
+        $this->assertSame([], $r['errors']);
+        $saved = DB::table('supplier_invoices')->where('company_id', $this->company)->where('number', 'FT/1252')->value('xml');
+        $this->assertStringContainsString('encoding="UTF-8"', (string) $saved);
+        $this->assertStringContainsString('Qtà verificata', (string) $saved);
+
         // formati scritti «al contrario» nella descrizione
         $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'AGNOLOTTO ATM gr.500')));
         $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'TORTELLINO ATM g.500')));

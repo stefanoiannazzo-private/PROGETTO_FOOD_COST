@@ -48,6 +48,9 @@ final class FatturaPA
                 .', non la fattura. Carica il file della fattura'.($file ? " «{$file}»" : ' (di solito termina con .xml.p7m o .xml)').'.']];
         }
         $xml = self::toXml($bytes);
+        if ($xml !== null) {
+            $xml = self::toUtf8($xml);
+        }
         if ($xml === null) {
             return [['name' => $name, 'error' => 'Non è una fattura elettronica leggibile (serve il file .xml o .xml.p7m).']];
         }
@@ -136,6 +139,31 @@ final class FatturaPA
         }
 
         return null;
+    }
+
+    /**
+     * NUOVO (R27) — l'XML si conserva nel database (UTF-8): una fattura dichiarata windows-1252 o ISO-8859-1
+     * (es. Passepartout) con lettere accentate faceva fallire il salvataggio («Errore interno»).
+     * Si converte nella codifica dichiarata e si riscrive la dichiarazione.
+     */
+    public static function toUtf8(string $xml): string
+    {
+        $declared = preg_match('/^<\?xml[^>]*encoding=(["\'])([^"\']+)\1/i', $xml, $m) ? strtoupper($m[2]) : 'UTF-8';
+        if (in_array($declared, ['UTF-8', 'UTF8'], true) && mb_check_encoding($xml, 'UTF-8')) {
+            return $xml;
+        }
+        if (! in_array($declared, ['UTF-8', 'UTF8'], true) && mb_check_encoding($xml, 'UTF-8') && ! preg_match('/[\x80-\xFF]/', $xml)) {
+            // solo ASCII: basta cambiare la dichiarazione
+        } else {
+            $from = match ($declared) {
+                'ISO-8859-1', 'LATIN1', 'ISO8859-1' => 'ISO-8859-1',
+                'ISO-8859-15', 'LATIN9' => 'ISO-8859-15',
+                default => 'Windows-1252', // anche un «UTF-8» che non lo è davvero
+            };
+            $xml = (string) mb_convert_encoding($xml, 'UTF-8', $from);
+        }
+
+        return (string) preg_replace('/^(<\?xml[^>]*encoding=)(["\'])[^"\']*\2/i', '$1"UTF-8"', $xml);
     }
 
     private static function isDer(string $b): bool
