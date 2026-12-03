@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 /**
  * Invio email (port di services/mailer.ts).
@@ -24,18 +26,25 @@ final class Mailer
     {
         $html = isset($opts['button']) ? self::html($body, $opts['button']['label'], $opts['button']['url']) : null;
         if (self::configured()) {
-            if ($html !== null) {
-                Mail::send([], [], function ($m) use ($to, $subject, $body, $html) {
-                    $m->to($to)->subject($subject)->html($html)->text($body);
-                });
-            } else {
-                Mail::raw($body, function ($m) use ($to, $subject) {
-                    $m->to($to)->subject($subject);
-                });
+            try {
+                if ($html !== null) {
+                    Mail::send([], [], function ($m) use ($to, $subject, $body, $html) {
+                        $m->to($to)->subject($subject)->html($html)->text($body);
+                    });
+                } else {
+                    Mail::raw($body, function ($m) use ($to, $subject) {
+                        $m->to($to)->subject($subject);
+                    });
+                }
+            } catch (\Throwable $e) {
+                self::log($to, $subject, 'failed', $e->getMessage());
+                throw $e;
             }
+            self::log($to, $subject, 'sent', null);
 
             return 'sent';
         }
+        self::log($to, $subject, 'outbox', null);
         $dir = storage_path('app/outbox');
         if (! is_dir($dir)) {
             mkdir($dir, 0700, true);
@@ -46,6 +55,23 @@ final class Mailer
         @chmod($file, 0600);
 
         return 'outbox';
+    }
+
+    /** NUOVO (D44) — registro delle email (90 giorni): mai bloccante. */
+    private static function log(string $to, string $subject, string $status, ?string $error): void
+    {
+        try {
+            DB::table('mail_log')->insert([
+                'id' => (string) Str::uuid(), 'to_email' => mb_substr(mb_strtolower($to), 0, 190), 'subject' => mb_substr($subject, 0, 255),
+                'status' => $status, 'error' => $error !== null ? mb_substr($error, 0, 500) : null, 'created_at' => \App\Support\Clock::now(),
+            ]);
+        } catch (\Throwable) {
+        }
+    }
+
+    public static function prune(): void
+    {
+        DB::table('mail_log')->where('created_at', '<', \App\Support\Clock::plusSeconds(-90 * 86400))->delete();
     }
 
     /** Email semplice con il testo e un pulsante nei colori del portale. */

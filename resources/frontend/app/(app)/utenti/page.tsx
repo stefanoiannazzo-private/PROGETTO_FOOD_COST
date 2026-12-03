@@ -26,9 +26,24 @@ interface Catalog {
 export default function UsersPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const q = useQuery({ queryKey: ['users'], queryFn: () => api.get<{ data: Member[]; invitations: Array<{ id: string; email: string; name: string; roleLabel: string; expires_at: string; expired: boolean }> }>('/users') })
+  const q = useQuery({ queryKey: ['users'], queryFn: () => api.get<{ data: Member[]; invitations: Array<{ id: string; email: string; name: string; roleLabel: string; expires_at: string; expired: boolean; mail_status: string | null; mail_at: string | null }> }>('/users') })
   const cat = useQuery({ queryKey: ['users', 'catalog'], queryFn: () => api.get<Catalog>('/users/catalog'), staleTime: Infinity })
   const [editing, setEditing] = useState<Member | 'new' | null>(null)
+  // NUOVO (D44): «Invia di nuovo» un invito, con il link da mandare anche su WhatsApp
+  const [resent, setResent] = useState<{ email: string; link: string; mail: string } | null>(null)
+  const [busyInv, setBusyInv] = useState<string | null>(null)
+  const resend = async (id: string) => {
+    setBusyInv(id)
+    try {
+      const r = await api.post<{ mail: string; inviteLink: string }>(`/users/invitations/${id}/resend`, {})
+      setResent({ email: q.data?.invitations.find((i) => i.id === id)?.email ?? '', link: r.inviteLink, mail: r.mail })
+      qc.invalidateQueries({ queryKey: ['users'] })
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    } finally {
+      setBusyInv(null)
+    }
+  }
   if (q.error) return <ErrorBox error={q.error} />
   return (
     <>
@@ -92,7 +107,19 @@ export default function UsersPage() {
                       <td>{i.email}</td>
                       <td>{i.roleLabel}</td>
                       <td className="small">{i.expired ? <span className="badge warn">Scaduto</span> : `scade ${dateTime(i.expires_at)}`}</td>
+                      <td className="small">
+                        {i.mail_status === 'sent' ? (
+                          `email inviata ${i.mail_at ? dateTime(i.mail_at) : ''}`
+                        ) : i.mail_status === 'failed' ? (
+                          <span className="badge err">email non partita</span>
+                        ) : (
+                          <span className="faint">email non inviata</span>
+                        )}
+                      </td>
                       <td className="num">
+                        <button className="btn sm" disabled={busyInv === i.id} onClick={() => void resend(i.id)}>
+                          Invia di nuovo
+                        </button>
                         <button
                           className="btn sm ghost"
                           onClick={async () => {
@@ -108,6 +135,23 @@ export default function UsersPage() {
                   ))}
                 </tbody>
               </table>
+              {resent ? (
+                <div className={`alert ${resent.mail === 'sent' ? 'ok' : 'warn'}`} style={{ margin: 12 }}>
+                  <div className="stack tight" style={{ minWidth: 0 }}>
+                    <span className="small">
+                      {resent.mail === 'sent'
+                        ? `Email inviata di nuovo a ${resent.email}. Se non la trova (controlli anche la cartella Spam), mandale questo link su WhatsApp o SMS: vale 7 giorni.`
+                        : `L’email a ${resent.email} non è partita. Mandale questo link su WhatsApp o SMS: vale 7 giorni.`}
+                    </span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <input className="input" readOnly value={resent.link} onFocus={(e) => e.target.select()} aria-label="Link dell’invito" />
+                      <button className="btn sm" onClick={() => void navigator.clipboard?.writeText(resent.link).then(() => toast('Link copiato.'))}>
+                        Copia
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

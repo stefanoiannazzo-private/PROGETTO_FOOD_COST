@@ -46,7 +46,7 @@ final class UserController extends Controller
             ->where('m.company_id', $ctx->companyId())->orderBy('u.name')
             ->get(['m.id', 'm.role', 'm.extra_permissions', 'm.is_active', 'm.created_at', 'u.id as user_id', 'u.name', 'u.email', 'u.last_login_at', 'u.is_active as user_active']);
         $invitations = DB::table('invitations')->where('company_id', $ctx->companyId())->whereNull('accepted_at')->orderByDesc('created_at')
-            ->get(['id', 'email', 'name', 'role', 'expires_at', 'created_at']);
+            ->get(['id', 'email', 'name', 'role', 'expires_at', 'created_at', 'mail_status', 'mail_at']);
 
         return [
             'data' => $rows->map(fn ($r) => [
@@ -88,7 +88,10 @@ final class UserController extends Controller
     /** Invia l'email di invito con il link. @return 'sent'|'outbox' */
     public static function sendInviteMail(string $email, string $companyName, string $byName, string $role, string $link): string
     {
-        return Mailer::send($email, "Invito a Ricetta Quadra — {$companyName}", "{$byName} ti ha invitato su Ricetta Quadra per {$companyName} come ".Permissions::ROLE_LABELS[$role].".\nAccetta l’invito entro 7 giorni:\n{$link}\n");
+        // NUOVO (D44): versione HTML con pulsante (il testo semplice resta), meno a rischio di finire tra lo spam
+        return Mailer::send($email, "Invito a Ricetta Quadra · {$companyName}",
+            "Ciao,\n{$byName} ti ha invitato su Ricetta Quadra per {$companyName} come ".Permissions::ROLE_LABELS[$role].".\nApri l’invito e scegli la tua password entro 7 giorni:\n{$link}\n",
+            ['button' => ['label' => 'Accetta l’invito', 'url' => $link]]);
     }
 
     /**
@@ -114,6 +117,7 @@ final class UserController extends Controller
                 $mail = 'failed';
             }
         }
+        DB::table('invitations')->where('id', $id)->update(['mail_status' => $mail, 'mail_at' => $send ? Clock::now() : null]);
         Audit::log($companyId, $byId, 'invitation', $id, 'created', ['email' => $email, 'role' => $role]);
         $out = ['id' => $id, 'mail' => $mail];
         if ($returnLink || $mail !== 'sent' || config('foodcost.dev_expose_tokens')) {
@@ -121,6 +125,32 @@ final class UserController extends Controller
         }
 
         return $out;
+    }
+
+    /**
+     * NUOVO (D44) — «Invia di nuovo»: nuovo link (il vecchio smette di valere), nuova email, scadenza da oggi.
+     * Il link torna sempre a chi invita, da mandare anche su WhatsApp se l'email non arriva.
+     */
+    public function resendInvitation(Request $req, string $id): array
+    {
+        $ctx = $this->requireCompany($req, 'users.manage');
+        RateLimit::hit('invite', (string) $req->ip(), 30, 3600);
+        $inv = DB::table('invitations')->where('id', $this->uuid($id))->where('company_id', $ctx->companyId())->whereNull('accepted_at')->first();
+        if (! $inv) {
+            throw AppError::notFound('Invito');
+        }
+        $token = Crypto::newToken();
+        $link = config('foodcost.app_url')."/invito?token={$token}";
+        try {
+            $mail = self::sendInviteMail($inv->email, $ctx->company['name'], $ctx->user['name'], $inv->role, $link);
+        } catch (\Throwable $e) {
+            Log::error('invio email di invito non riuscito', ['err' => $e->getMessage()]);
+            $mail = 'failed';
+        }
+        DB::table('invitations')->where('id', $inv->id)->update(['token_hash' => Crypto::hashToken($token), 'expires_at' => Clock::plusSeconds(7 * 86400), 'mail_status' => $mail, 'mail_at' => Clock::now()]);
+        Audit::log($ctx->companyId(), $ctx->userId(), 'invitation', $inv->id, 'resent', ['mail' => $mail]);
+
+        return ['mail' => $mail, 'inviteLink' => $link];
     }
 
     public function deleteInvitation(Request $req, string $id): array

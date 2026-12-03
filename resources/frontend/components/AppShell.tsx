@@ -52,6 +52,7 @@ const PLATFORM_NAV: Array<{ href: string; label: string; icon: string }> = [
   { href: '/piattaforma/prezzi', label: 'Statistiche prezzi', icon: 'search' },
   { href: '/piattaforma/confronti', label: 'Confronti ricette', icon: 'copy' },
   { href: '/piattaforma/assistenza', label: 'Assistenza clienti', icon: 'lifebuoy' },
+  { href: '/piattaforma/email', label: 'Email inviate', icon: 'send' },
   { href: '/piattaforma/promotori', label: 'Promotori', icon: 'gift' },
   { href: '/piattaforma/licenze', label: 'Licenze', icon: 'key' },
   { href: '/piattaforma/incassi', label: 'Incassi', icon: 'euro' },

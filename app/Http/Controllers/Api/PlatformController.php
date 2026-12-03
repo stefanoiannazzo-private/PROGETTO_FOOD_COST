@@ -189,8 +189,10 @@ final class PlatformController extends Controller
             $mail = UserController::sendInviteMail($inv->email, $inv->company_name, $auth->user['name'], $inv->role, $link);
         } catch (\Throwable $e) {
             Log::error('invio email di invito non riuscito', ['err' => $e->getMessage()]);
+            DB::table('invitations')->where('id', $id)->update(['mail_status' => 'failed', 'mail_at' => Clock::now()]);
             throw new AppError(502, 'mail_failed', 'L’email non è partita: riprova più tardi oppure invia tu il link.');
         }
+        DB::table('invitations')->where('id', $id)->update(['mail_status' => $mail, 'mail_at' => Clock::now()]);
         Audit::log($inv->company_id, $auth->userId(), 'invitation', $id, 'emailed', ['email' => $inv->email]);
 
         return ['mail' => $mail, 'email' => $inv->email];
@@ -266,6 +268,28 @@ final class PlatformController extends Controller
                 'marketing' => (bool) ($req0->marketing ?? false),
                 'termsAcceptedAt' => ! empty($req0->privacy_accepted_at) ? Clock::iso($req0->privacy_accepted_at) : null,
             ] : null,
+        ];
+    }
+
+    /** NUOVO (D44) — registro delle email degli ultimi 90 giorni (cerca per indirizzo). */
+    public function mailLog(Request $req): array
+    {
+        $this->requirePlatformAdmin($req);
+        $q = $this->parseQuery($req, S::object(['q' => S::optText(120), 'status' => S::enum(['sent', 'failed', 'outbox'])->optional()]));
+        $rows = DB::table('mail_log')->orderByDesc('created_at')->limit(300);
+        if (! empty($q['q'])) {
+            $rows->where('to_email', 'like', '%'.addcslashes(mb_strtolower($q['q']), '%_\\').'%');
+        }
+        if (! empty($q['status'])) {
+            $rows->where('status', $q['status']);
+        }
+        $since = \App\Support\Clock::plusSeconds(-7 * 86400);
+
+        return [
+            'configured' => \App\Services\Mailer::configured(),
+            'from' => (string) config('mail.from.address'),
+            'week' => ['sent' => DB::table('mail_log')->where('created_at', '>=', $since)->where('status', 'sent')->count(), 'failed' => DB::table('mail_log')->where('created_at', '>=', $since)->where('status', 'failed')->count()],
+            'items' => $rows->get(['id', 'to_email as to', 'subject', 'status', 'error', 'created_at as at'])->map(fn ($r) => (array) $r)->all(),
         ];
     }
 

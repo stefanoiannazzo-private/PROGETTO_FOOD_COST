@@ -39,6 +39,7 @@ final class SystemController extends Controller
         \App\Services\ChangeAlerts::prune();
         // NUOVO: avvisi di scadenza delle licenze (una volta per avviso)
         \App\Http\Controllers\Api\LicenseController::notifyExpiring();
+        \App\Services\Mailer::prune(); // NUOVO (D44)
         \App\Services\OAuth::prune(); // NUOVO (D41): richieste, codici e token scaduti dell'Assistente AI
 
         return ['ok' => true, 'jobs' => $done];

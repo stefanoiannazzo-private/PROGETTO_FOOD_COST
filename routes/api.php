@@ -121,6 +121,7 @@ Route::get('/users/catalog', [UserController::class, 'catalog']);
 Route::get('/users', [UserController::class, 'index']);
 Route::post('/users/invitations', [UserController::class, 'invite']);
 Route::delete('/users/invitations/{id}', [UserController::class, 'deleteInvitation']);
+Route::post('/users/invitations/{id}/resend', [UserController::class, 'resendInvitation']); // NUOVO (D44)
 Route::patch('/users/{id}', [UserController::class, 'update']);
 Route::post('/companies', [CompanyController::class, 'store']);
 Route::get('/companies/current', [CompanyController::class, 'current']);
@@ -254,6 +255,7 @@ Route::prefix('platform')->group(function () {
     Route::get('/companies/{id}', [PlatformController::class, 'company']);
     Route::patch('/companies/{id}', [PlatformController::class, 'updateCompany']);
     Route::post('/companies/{id}/demo-data', [PlatformController::class, 'demoData']); // NUOVO (D42)
+    Route::get('/mail-log', [PlatformController::class, 'mailLog']); // NUOVO (D44)
     Route::post('/invitations/{id}/send', [PlatformController::class, 'sendInvitation']);
     Route::post('/invitations/{id}/renew', [PlatformController::class, 'renewInvitation']);
     Route::get('/recipes', [PlatformController::class, 'recipes']);
