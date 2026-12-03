@@ -118,6 +118,38 @@ class SupplierInvoicesTest extends TestCase
         FatturaPA::parse('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><FatturaElettronica>&e;</FatturaElettronica>');
     }
 
+    /** NUOVO (R27) — .p7m a lunghezza indefinita in blocchi, XML windows-1252, e lo stesso file danneggiato «come testo». */
+    public function test_p7m_a_blocchi_e_p7m_danneggiato(): void
+    {
+        $dir = base_path('tests/fixtures/invoices/');
+        $der = (string) file_get_contents($dir.'firmata_streaming_cp1252.xml.p7m');
+        $m = new \ReflectionMethod(FatturaPA::class, 'derContent');
+        $xml = (string) $m->invoke(null, $der);
+        $this->assertStringContainsString('<Numero>FT/1252</Numero>', $xml);
+        $this->assertStringNotContainsString("\x04", $xml, 'le intestazioni dei blocchi non restano nel testo');
+        $inv = FatturaPA::parse((string) FatturaPA::toXml($der))[0];
+        $this->assertSame('FT/1252', $inv['number']);
+        $this->assertCount(6, $inv['lines']);
+
+        // stesso file passato da un programma che l'ha trattato come testo: ogni byte non ASCII è diventato «�»
+        $bad = (string) file_get_contents($dir.'danneggiata_come_testo.xml.p7m');
+        $this->assertStringContainsString("\xEF\xBF\xBD", $bad);
+        $this->assertNull($m->invoke(null, $bad), 'la busta non è più leggibile, ma non deve dare errori');
+        $res = FatturaPA::extract($bad, 'danneggiata.xml.p7m');
+        $this->assertArrayHasKey('xml', $res[0]);
+        $inv = FatturaPA::parse($res[0]['xml'])[0];
+        $this->assertSame('FT/1252', $inv['number']);
+        $this->assertSame('Caseificio Esempio S.r.l.', $inv['supplierName']);
+        $this->assertCount(6, $inv['lines']);
+        $this->assertSame('MOZZ. FIORDILATTE FILONE LOTTO 4455', $inv['lines'][0]['description']);
+
+        // formati scritti «al contrario» nella descrizione
+        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'AGNOLOTTO ATM gr.500')));
+        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'TORTELLINO ATM g.500')));
+        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'GNOCCHI VIOLA ATM gr. 500')));
+        $this->assertSame(['conf', '1', 'kg'], array_values(FatturaPA::guess('NR', 'RAVIOLO ATM Kg. 1')));
+    }
+
     public function test_conferma_crea_prodotti_prezzi_e_ricorda_gli_abbinamenti(): void
     {
         $esistente = $this->ok($this->a->post('/api/ingredients', [

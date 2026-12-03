@@ -173,50 +173,93 @@ final class FatturaPA
             }
         }
 
-        return self::derContent($der);
+        $xml = self::derContent($der);
+        if ($xml !== null && self::looksLikeInvoice($xml)) {
+            return $xml;
+        }
+
+        return self::salvage($der);
     }
 
-    /** Lettura minima DER/BER: concatena gli OCTET STRING (anche spezzati) che contengono l'XML. */
+    /**
+     * Lettura minima DER/BER: concatena gli OCTET STRING (anche spezzati, anche a lunghezza indefinita)
+     * che contengono l'XML. Non lancia mai eccezioni: su un file malformato restituisce null.
+     */
     private static function derContent(string $der): ?string
     {
+        $size = strlen($der);
         $chunks = [];
-        $walk = function (int $pos, int $end) use (&$walk, $der, &$chunks): void {
-            while ($pos < $end && $pos < strlen($der)) {
-                $tag = ord($der[$pos]);
-                if ($tag === 0 && isset($der[$pos + 1]) && ord($der[$pos + 1]) === 0) {
-                    return; // fine contenuto a lunghezza indefinita
+        // legge gli elementi da $pos fino a $end (o fino al marcatore 00 00 se $indef); restituisce la posizione raggiunta
+        $walk = function (int $pos, int $end, bool $indef, int $depth) use (&$walk, $der, $size, &$chunks): int {
+            if ($depth > 40) {
+                throw new \RuntimeException('troppo annidato');
+            }
+            while ($pos < $end) {
+                if ($pos + 1 >= $size) {
+                    throw new \RuntimeException('fine inattesa');
                 }
-                $pos++;
-                $lenByte = ord($der[$pos] ?? "\0");
-                $pos++;
-                $indef = false;
+                $tag = ord($der[$pos]);
+                if ($tag === 0 && ord($der[$pos + 1]) === 0) {
+                    if ($indef) {
+                        return $pos + 2; // fine del contenuto a lunghezza indefinita
+                    }
+                    throw new \RuntimeException('marcatore di fine inatteso');
+                }
+                if (($tag & 0x1F) === 0x1F) {
+                    throw new \RuntimeException('tag esteso non gestito');
+                }
+                $lenByte = ord($der[$pos + 1]);
+                $pos += 2;
+                $constructed = ($tag & 0x20) !== 0;
                 if ($lenByte === 0x80) {
-                    $indef = true;
-                    $len = $end - $pos;
-                } elseif ($lenByte & 0x80) {
+                    if (! $constructed) {
+                        throw new \RuntimeException('lunghezza indefinita su elemento semplice');
+                    }
+                    $pos = $walk($pos, $end, true, $depth + 1);
+
+                    continue;
+                }
+                if ($lenByte & 0x80) {
                     $n = $lenByte & 0x7F;
+                    if ($n > 4 || $pos + $n > $size) {
+                        throw new \RuntimeException('lunghezza non valida');
+                    }
                     $len = 0;
                     for ($i = 0; $i < $n; $i++) {
-                        $len = ($len << 8) | ord($der[$pos + $i] ?? "\0");
+                        $len = ($len << 8) | ord($der[$pos + $i]);
                     }
                     $pos += $n;
                 } else {
                     $len = $lenByte;
                 }
-                $constructed = ($tag & 0x20) !== 0;
+                if ($pos + $len > $end) {
+                    throw new \RuntimeException('lunghezza oltre la fine');
+                }
                 if ($constructed) {
-                    $walk($pos, $indef ? $end : $pos + $len);
-                    if ($indef) {
-                        return;
-                    }
+                    $walk($pos, $pos + $len, false, $depth + 1);
                 } elseif ($tag === 0x04) {
                     $chunks[] = substr($der, $pos, $len);
                 }
                 $pos += $len;
             }
+            if ($indef) {
+                throw new \RuntimeException('manca il marcatore di fine');
+            }
+
+            return $pos;
         };
-        $walk(0, strlen($der));
-        $all = implode('', $chunks);
+        try {
+            $walk(0, $size, false, 0);
+        } catch (\RuntimeException) {
+            return null;
+        }
+
+        return self::cutXml(implode('', $chunks));
+    }
+
+    /** Dal primo «<» alla chiusura di FatturaElettronica. */
+    private static function cutXml(string $all): ?string
+    {
         $start = strpos($all, '<');
         if ($start === false) {
             return null;
@@ -227,6 +270,36 @@ final class FatturaPA
         }
 
         return $all;
+    }
+
+    /**
+     * NUOVO (R27) — .p7m danneggiato: succede quando il file firmato passa per un programma che lo tratta come testo
+     * (alcune webmail/PEC, copia-incolla, salvataggio «come testo»). Ogni byte non ASCII diventa «�» (EF BF BD)
+     * e la busta non è più leggibile, ma l'XML è ancora lì, interrotto ogni N byte dalle intestazioni dei blocchi
+     * (04 82 03 E8 → 04 � 03 �). Si toglie la busta, si tolgono le intestazioni e si dichiara UTF-8.
+     */
+    private static function salvage(string $bytes): ?string
+    {
+        $i = strpos($bytes, '<?xml');
+        if ($i === false) {
+            $i = stripos($bytes, '<');
+        }
+        if ($i === false || ! preg_match('/<\/(?:[A-Za-z0-9_]+:)?FatturaElettronica>/', $bytes, $m, PREG_OFFSET_CAPTURE, $i)) {
+            return null;
+        }
+        $xml = substr($bytes, $i, $m[0][1] + strlen($m[0][0]) - $i);
+        $R = "\xEF\xBF\xBD";
+        // intestazioni dei blocchi: 04 + lunghezza lunga (2 byte, il caso tipico dei blocchi da 1000 o 4096 byte) o corta
+        $xml = (string) preg_replace("/\x04{$R}(?:{$R}|[\x00-\x7F]){2}/", '', $xml);
+        $xml = (string) preg_replace('/\x04[\x00-\x7F]/', '', $xml);
+        $xml = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $xml);
+        // l'XML ora è ASCII più «�»: valido come UTF-8, qualunque codifica dichiarasse
+        $xml = (string) preg_replace('/^(<\?xml[^>]*encoding=)(["\'])[^"\']*\2/', '$1"UTF-8"', $xml);
+        if (! mb_check_encoding($xml, 'UTF-8')) {
+            $xml = mb_convert_encoding($xml, 'UTF-8', 'Windows-1252');
+        }
+
+        return $xml;
     }
 
     /**
@@ -353,7 +426,13 @@ final class FatturaPA
         };
         $content = null;
         $unit = null;
-        if ($mode === 'conf' && preg_match('/(\d+(?:[.,]\d+)?)\s*(KG|KGM|GR|G|ML|CL|LT|L)\b/i', $desc, $m)) {
+        // «500 gr», «1,5 kg» oppure, all'inverso, «gr.500», «g.500», «Kg. 1», «lt 1» (NUOVO R27)
+        $found = preg_match('/(\d+(?:[.,]\d+)?)\s*(KG|KGM|GR|G|ML|CL|LT|L)\b/i', $desc, $m);
+        if (! $found && preg_match('/\b(KG|GR|ML|CL|LT|G(?=\.))\s*\.?\s*(\d+(?:[.,]\d+)?)(?![\d.,]*\s*[xX])/i', $desc, $r)) {
+            $found = 1;
+            $m = [$r[0], $r[2], $r[1]];
+        }
+        if ($mode === 'conf' && $found) {
             $content = str_replace(',', '.', $m[1]);
             $unit = match (strtoupper($m[2])) {
                 'KG', 'KGM' => 'kg',
