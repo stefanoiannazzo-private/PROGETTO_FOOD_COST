@@ -14,4 +14,4 @@ Route::get('/{path?}', function () {
 
     // mai in cache (nemmeno nelle cache dell'hosting): dopo un aggiornamento deve puntare subito ai nuovi file
     return response((string) file_get_contents($index), 200, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store, private']);
-})->where('path', '^(?!api(/|$)).*');
+})->where('path', '^(?!api(/|$)|mcp$|oauth/(token|register|revoke|authorize)$|\.well-known/).*');

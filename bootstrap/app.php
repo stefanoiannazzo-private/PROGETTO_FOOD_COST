@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         using: function () {
             Route::prefix('api')->middleware('api')->group(base_path('routes/api.php'));
+            // NUOVO (D41): server MCP e OAuth, prima dell'interfaccia (che prende tutti gli altri percorsi)
+            Route::group([], base_path('routes/mcp.php'));
             Route::middleware('web')->group(base_path('routes/web.php'));
         },
     )

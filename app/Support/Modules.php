@@ -44,6 +44,14 @@ final class Modules
             'api' => ['sales'],
             'pages' => ['/statistiche'],
         ],
+        // NUOVO (D41): Ricetta Quadra dentro Claude, ChatGPT e le altre app compatibili MCP
+        'assistant' => [
+            'label' => 'Assistente AI',
+            'description' => 'Ricetta Quadra dentro Claude e ChatGPT: chiedi costi, prezzi e margini, crea ricette e carica fatture scrivendo in chat.',
+            'requires' => ['food_cost'],
+            'api' => ['oauth'],
+            'pages' => [],
+        ],
     ];
 
     /** Parti sempre incluse (account, utenti, assistenza…) o che non riguardano un'azienda. */

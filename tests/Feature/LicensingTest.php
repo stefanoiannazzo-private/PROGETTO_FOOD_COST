@@ -70,7 +70,7 @@ class LicensingTest extends TestCase
         $this->createUser('root@lic2.test', 'Root', true);
         $s = $this->loginAs('root@lic2.test');
         $plans = $this->ok($s->get('/api/platform/licenses/plans'));
-        $this->assertCount(4, $plans['modules']);
+        $this->assertCount(count(\App\Support\Modules::keys()), $plans['modules'], 'ogni servizio del catalogo compare nei modelli');
         $this->assertContains('trial', array_column($plans['data'], 'kind'));
 
         // modello annuale con solo Redditività: Food cost aggiunto da solo

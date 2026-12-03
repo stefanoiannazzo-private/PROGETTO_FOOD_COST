@@ -9,6 +9,7 @@ import { date, euro } from '@/lib/num'
 import type { License } from '@/lib/session'
 import { PageHead } from '@/components/AppShell'
 import { LocaleDataCard } from '@/components/CompanyProfile'
+import { ConnectedApps } from '@/components/ConnectedApps'
 import { errorMessage, Field, fieldErrors, useToast, PasswordInput } from '@/components/ui'
 
 export default function SettingsPage() {
@@ -37,6 +38,8 @@ export default function SettingsPage() {
         </div>
         {/* NUOVO: dati del locale, modificabili dal titolare (D38) */}
         {can('users.manage') && me?.company ? <LocaleDataCard /> : null}
+        {/* NUOVO (D41): Assistente AI e app collegate */}
+        {me?.company && !me.serviceDevice ? <ConnectedApps /> : null}
         <form
           className="card"
           onSubmit={async (e) => {

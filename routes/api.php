@@ -296,3 +296,10 @@ Route::post('/public/signup', [\App\Http\Controllers\Api\PublicSiteController::c
 Route::post('/public/signup/confirm', [\App\Http\Controllers\Api\PublicSiteController::class, 'confirm']);
 Route::get('/platform/site-settings', [\App\Http\Controllers\Api\PublicSiteController::class, 'settings']);
 Route::put('/platform/site-settings', [\App\Http\Controllers\Api\PublicSiteController::class, 'saveSettings']);
+
+// NUOVO (D41): consenso dell'Assistente AI e app collegate
+Route::get('/oauth/requests/{id}', [\App\Http\Controllers\Api\OAuthConsentController::class, 'show']);
+Route::post('/oauth/requests/{id}/approve', [\App\Http\Controllers\Api\OAuthConsentController::class, 'approve']);
+Route::post('/oauth/requests/{id}/deny', [\App\Http\Controllers\Api\OAuthConsentController::class, 'deny']);
+Route::get('/oauth/connections', [\App\Http\Controllers\Api\OAuthConsentController::class, 'connections']);
+Route::delete('/oauth/connections/{grantId}', [\App\Http\Controllers\Api\OAuthConsentController::class, 'disconnect']);

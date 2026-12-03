@@ -9,9 +9,10 @@ export const PAGE_MODULES: Record<string, string[]> = {
   profitability: ['/redditivita'],
   orders: ['/sala', '/cucina', '/ordini'],
   sales: ['/statistiche'],
+  assistant: [],
 }
 
-export const MODULE_LABELS: Record<string, string> = { food_cost: 'Food cost', profitability: 'Redditività', orders: 'Ordini e tavoli', sales: 'Statistiche vendite' }
+export const MODULE_LABELS: Record<string, string> = { food_cost: 'Food cost', profitability: 'Redditività', orders: 'Ordini e tavoli', sales: 'Statistiche vendite', assistant: 'Assistente AI' }
 
 export function moduleForPath(path: string): string | null {
   if (path === '/') return 'food_cost' // la dashboard riassume ricette e costi
