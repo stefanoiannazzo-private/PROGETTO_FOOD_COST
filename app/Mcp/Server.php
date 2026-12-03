@@ -103,8 +103,12 @@ TXT;
         return [
             'protocolVersion' => $ver,
             'capabilities' => $caps,
-            'serverInfo' => ['name' => 'ricettaquadra', 'title' => 'Ricetta Quadra', 'version' => '1.0.0', 'websiteUrl' => config('foodcost.app_url'),
-                'icons' => [['src' => config('foodcost.app_url').'/app/brand/icon-192.png', 'mimeType' => 'image/png', 'sizes' => ['192x192']]]],
+            'serverInfo' => ['name' => 'ricettaquadra', 'title' => 'Ricetta Quadra', 'version' => '1.0.0', 'websiteUrl' => \App\Services\OAuth::issuer(),
+                // indirizzi sul dominio effettivo (www): niente redirect per chi scarica l'icona
+                'icons' => [
+                    ['src' => \App\Services\OAuth::issuer().'/app/brand/icon-512.png', 'mimeType' => 'image/png', 'sizes' => ['512x512']],
+                    ['src' => \App\Services\OAuth::issuer().'/app/brand/icon-192.png', 'mimeType' => 'image/png', 'sizes' => ['192x192']],
+                ]],
             'instructions' => self::instructions(),
         ];
     }
