@@ -14,6 +14,7 @@ Route::get('/.well-known/oauth-authorization-server', [OAuthController::class, '
 Route::get('/.well-known/oauth-authorization-server/mcp', [OAuthController::class, 'authorizationServer']);
 Route::get('/.well-known/openid-configuration', [OAuthController::class, 'authorizationServer']);
 Route::get('/mcp/.well-known/oauth-protected-resource', [OAuthController::class, 'protectedResource']);
+Route::get('/.well-known/openai-apps-challenge', fn () => \App\Http\Controllers\Api\PublicSiteController::openaiChallenge()); // NUOVO (D42)
 Route::options('/.well-known/{any}', [OAuthController::class, 'preflight'])->where('any', '.*');
 
 Route::get('/oauth/authorize', [OAuthController::class, 'authorize']);

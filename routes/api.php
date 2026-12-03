@@ -253,6 +253,7 @@ Route::prefix('platform')->group(function () {
     Route::post('/companies', [PlatformController::class, 'createCompany']);
     Route::get('/companies/{id}', [PlatformController::class, 'company']);
     Route::patch('/companies/{id}', [PlatformController::class, 'updateCompany']);
+    Route::post('/companies/{id}/demo-data', [PlatformController::class, 'demoData']); // NUOVO (D42)
     Route::post('/invitations/{id}/send', [PlatformController::class, 'sendInvitation']);
     Route::post('/invitations/{id}/renew', [PlatformController::class, 'renewInvitation']);
     Route::get('/recipes', [PlatformController::class, 'recipes']);

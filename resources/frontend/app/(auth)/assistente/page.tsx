@@ -90,6 +90,24 @@ export default function AssistantPage() {
           <li>Puoi scollegare l’app quando vuoi da Impostazioni → Assistente AI → App collegate.</li>
           <li>Serve una licenza che includa il servizio «Assistente AI».</li>
         </ul>
+        <h2 style={{ margin: '6px 0 0' }} lang="en">
+          In English
+        </h2>
+        <div className="small" lang="en" style={{ lineHeight: 1.6 }}>
+          <p style={{ margin: 0 }}>
+            Ricetta Quadra is a food-cost app for Italian restaurants. This connector lets Claude, ChatGPT and other MCP clients read and update a restaurant’s data: product
+            prices, recipe costs, price-change simulations, break-even and supplier invoices.
+          </p>
+          <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+            <li>Server URL: the address above (Streamable HTTP). Sign-in: OAuth 2.1 with a Ricetta Quadra account; the user picks the restaurant and grants access.</li>
+            <li>Read tools answer questions; write tools (prices, recipes, favourites, invoices) first return a preview and save only when called again with confirmation.</li>
+            <li>Access follows the user’s role and licence; it can be revoked at any time from Settings → AI assistant → Connected apps.</li>
+            <li>The app and its data are in Italian; amounts are in euro.</li>
+          </ul>
+          <p style={{ margin: '6px 0 0' }}>
+            Support: <Link href="/supporto">ricettaquadra.it/supporto</Link>
+          </p>
+        </div>
         <div className="row" style={{ gap: 10 }}>
           <Link className="btn primary" href="/impostazioni">
             Vai alle impostazioni

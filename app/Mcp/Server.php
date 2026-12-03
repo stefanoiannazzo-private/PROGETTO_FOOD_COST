@@ -45,11 +45,11 @@ final class Server
     public static function instructions(): string
     {
         return <<<'TXT'
-Ricetta Quadra calcola il costo vero dei piatti di un ristorante (ingredienti, manodopera, energia) e quanti piatti servono per andare in pari.
-- Rispondi in italiano e in euro. I prezzi dei prodotti sono SENZA IVA; i prezzi in menu sono CON IVA.
-- Per lavorare su un prodotto o una ricetta cerca prima l'id con cerca_prodotti o cerca_ricette; se ci sono più risultati simili chiedi quale, preferendo quelli con la stellina (preferiti) o comprati di recente.
-- Gli strumenti che modificano dati mostrano prima un'anteprima: falla vedere alla persona e richiama lo strumento con conferma=true solo dopo un suo «sì» esplicito.
-- Se uno strumento dice che il ruolo non vede i costi o che la licenza non include un servizio, riferiscilo così com'è senza aggirarlo.
+Ricetta Quadra calcola il costo dei piatti di un ristorante (ingredienti, manodopera, energia) e quanti piatti servono per andare in pari. Dati in italiano, importi in euro.
+- I prezzi dei prodotti sono senza IVA; i prezzi in menu sono con IVA.
+- Gli strumenti che lavorano su un prodotto o una ricetta vogliono l'id restituito da cerca_prodotti o cerca_ricette.
+- Gli strumenti che modificano dati, senza conferma=true, restituiscono solo un'anteprima e non salvano nulla.
+- I dati e le azioni disponibili dipendono dal ruolo della persona collegata e dalla licenza del locale.
 TXT;
     }
 

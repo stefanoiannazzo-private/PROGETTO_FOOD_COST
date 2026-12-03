@@ -250,6 +250,7 @@ final class PlatformController extends Controller
             'profileUpdatedAt' => $c->profile_updated_at ? Clock::iso($c->profile_updated_at) : null,
             'license' => \App\Services\Licensing::state($c->id),
             'users' => $users,
+            'empty' => \App\Support\DemoData::isEmpty($id), // NUOVO (D42)
             'admins' => $admins->map(fn ($a) => ['name' => $a->name, 'email' => $a->email, 'lastLoginAt' => $a->last_login_at ? Clock::iso($a->last_login_at) : null])->values()->all(),
             'pendingAdminInvitations' => $pending->map(fn ($i) => ['id' => $i->id, 'email' => $i->email, 'expired' => Clock::isPast($i->expires_at)])->values()->all(),
             'promoter' => $promoter ? ['name' => $promoter->name, 'code' => $c->promo_code ?? $promoter->code, 'via' => $c->referred_via] : null,
@@ -266,6 +267,24 @@ final class PlatformController extends Controller
                 'termsAcceptedAt' => ! empty($req0->privacy_accepted_at) ? Clock::iso($req0->privacy_accepted_at) : null,
             ] : null,
         ];
+    }
+
+    /** NUOVO (D42) — dati di esempio in un'azienda vuota (account dimostrativo per i revisori delle directory AI). */
+    public function demoData(Request $req, string $id): array
+    {
+        $auth = $this->requirePlatformAdmin($req);
+        $id = $this->uuid($id);
+        $c = DB::table('companies')->where('id', $id)->first(['id', 'archived_at']);
+        if (! $c || $c->archived_at !== null) {
+            throw AppError::notFound('Azienda');
+        }
+        if (! \App\Support\DemoData::isEmpty($id)) {
+            throw AppError::conflict('company_not_empty', 'Questa azienda ha già prodotti o ricette: i dati di esempio si aggiungono solo a un’azienda vuota.');
+        }
+        $res = DB::transaction(fn () => \App\Support\DemoData::fill($id, $auth->user));
+        Audit::log($id, $auth->userId(), 'company', $id, 'demo_data', $res);
+
+        return $res;
     }
 
     public function updateCompany(Request $req, string $id): array

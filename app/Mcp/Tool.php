@@ -39,7 +39,8 @@ final class Tool
             'annotations' => [
                 'title' => $this->title,
                 'readOnlyHint' => $this->readOnly,
-                'destructiveHint' => $this->destructive,
+                // regola delle directory: chi modifica dati è «destructive» (Claude chiede sempre il permesso)
+                'destructiveHint' => ! $this->readOnly || $this->destructive,
                 'idempotentHint' => $this->readOnly,
                 'openWorldHint' => false,
             ],

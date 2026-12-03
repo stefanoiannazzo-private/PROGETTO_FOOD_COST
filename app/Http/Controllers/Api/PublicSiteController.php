@@ -49,6 +49,9 @@ class PublicSiteController extends Controller
             'footer' => self::setting('legal_footer'),
             'hasPrivacy' => trim(self::setting('legal_privacy')) !== '',
             'hasTerms' => trim(self::setting('legal_terms')) !== '',
+            // NUOVO (D42): contatti pubblici dell'assistenza (pagina /supporto, directory delle app AI)
+            'supportEmail' => self::setting('support_email') ?: null,
+            'supportPhone' => (string) config('foodcost.support_phone'),
         ];
     }
 
@@ -62,6 +65,14 @@ class PublicSiteController extends Controller
         return ['title' => $page === 'privacy' ? 'Informativa privacy' : 'Condizioni d’uso', 'text' => self::setting($key), 'footer' => self::setting('legal_footer')];
     }
 
+    /** NUOVO (D42) — verifica del dominio per la directory delle app di ChatGPT: solo il token, in testo semplice. */
+    public static function openaiChallenge(): \Symfony\Component\HttpFoundation\Response
+    {
+        $t = trim(self::setting('openai_apps_challenge'));
+
+        return $t === '' ? response('', 404) : response($t, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store']);
+    }
+
     /* ----------------------------- superadmin ----------------------------- */
 
     public function settings(Request $req): array
@@ -69,7 +80,8 @@ class PublicSiteController extends Controller
         $this->requirePlatformAdmin($req);
 
         return ['signupOpen' => self::setting('signup_open') === '1', 'effectiveOpen' => self::signupOpen(), 'footer' => self::setting('legal_footer'),
-            'privacy' => self::setting('legal_privacy'), 'terms' => self::setting('legal_terms')];
+            'privacy' => self::setting('legal_privacy'), 'terms' => self::setting('legal_terms'),
+            'supportEmail' => self::setting('support_email'), 'openaiChallenge' => self::setting('openai_apps_challenge')];
     }
 
     public function saveSettings(Request $req): array
@@ -78,8 +90,11 @@ class PublicSiteController extends Controller
         $b = $this->parseBody($req, S::object([
             'signupOpen' => S::bool()->optional(), 'footer' => S::string()->max(500)->optional(),
             'privacy' => S::string()->max(60000)->optional(), 'terms' => S::string()->max(60000)->optional(),
+            // NUOVO (D42): email pubblica dell'assistenza e token di verifica del dominio per la directory di ChatGPT
+            'supportEmail' => S::string()->trim()->max(160)->refine(fn ($v) => $v === '' || filter_var($v, FILTER_VALIDATE_EMAIL) !== false, 'Email non valida.')->optional(),
+            'openaiChallenge' => S::string()->trim()->max(500)->refine(fn ($v) => $v === '' || preg_match('/^[\x21-\x7E]+$/', $v) === 1, 'Il token non deve contenere spazi.')->optional(),
         ]));
-        $map = ['signupOpen' => 'signup_open', 'footer' => 'legal_footer', 'privacy' => 'legal_privacy', 'terms' => 'legal_terms'];
+        $map = ['signupOpen' => 'signup_open', 'footer' => 'legal_footer', 'privacy' => 'legal_privacy', 'terms' => 'legal_terms', 'supportEmail' => 'support_email', 'openaiChallenge' => 'openai_apps_challenge'];
         foreach ($map as $k => $col) {
             if (array_key_exists($k, $b)) {
                 $v = $k === 'signupOpen' ? ($b[$k] ? '1' : '0') : trim((string) $b[$k]);

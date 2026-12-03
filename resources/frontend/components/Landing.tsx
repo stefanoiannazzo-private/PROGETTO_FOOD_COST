@@ -18,6 +18,8 @@ export interface Site {
   footer: string
   hasPrivacy: boolean
   hasTerms: boolean
+  supportEmail: string | null
+  supportPhone: string
 }
 
 export function useSite() {
@@ -303,6 +305,7 @@ export function Landing() {
           <span className="lp-grow" />
           {site?.hasPrivacy ? <Link href="/privacy">Privacy</Link> : null}
           {site?.hasTerms ? <Link href="/condizioni">Condizioni d’uso</Link> : null}
+          <Link href="/supporto">Assistenza</Link>
           <Link href="/installa">Installa l’app</Link>
           <Link href="/accedi">Accedi</Link>
         </div>

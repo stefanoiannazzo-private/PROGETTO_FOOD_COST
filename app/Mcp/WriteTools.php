@@ -114,7 +114,7 @@ final class WriteTools
 
     private static function preview(string $what, array $data, string $text): ToolResult
     {
-        return new ToolResult("ANTEPRIMA — non ho ancora salvato nulla. {$text}\nSe la persona conferma, richiama questo strumento con gli stessi parametri e conferma=true.", ['anteprima' => true, 'azione' => $what, ...$data]);
+        return new ToolResult("ANTEPRIMA: nulla è stato salvato. {$text}\nPer salvare, lo stesso strumento accetta gli stessi parametri con conferma=true.", ['anteprima' => true, 'azione' => $what, ...$data]);
     }
 
     private static function confirmed(array $a): bool

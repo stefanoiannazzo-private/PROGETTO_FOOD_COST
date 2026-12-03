@@ -241,9 +241,11 @@ function PlanEditor({ plan, modules, onClose }: { plan: Plan | null; modules: Mo
 /** NUOVO — landing e registrazione automatica: interruttore, testi legali, dati del piè di pagina. */
 function SiteSettings() {
   const toast = useToast()
-  const q = useQuery({ queryKey: ['platform', 'site-settings'], queryFn: () => api.get<{ signupOpen: boolean; effectiveOpen: boolean; footer: string; privacy: string; terms: string }>('/platform/site-settings') })
+  const q = useQuery({ queryKey: ['platform', 'site-settings'], queryFn: () => api.get<{ signupOpen: boolean; effectiveOpen: boolean; footer: string; privacy: string; terms: string; supportEmail: string; openaiChallenge: string }>('/platform/site-settings') })
   const [edit, setEdit] = useState<null | 'privacy' | 'terms'>(null)
   const [footer, setFooter] = useState<string | null>(null)
+  const [mail, setMail] = useState<string | null>(null)
+  const [tok, setTok] = useState<string | null>(null)
   const d = q.data
   if (!d) return null
   const save = async (body: Record<string, unknown>, msg: string) => {
@@ -290,6 +292,22 @@ function SiteSettings() {
           <div className="row" style={{ gap: 8 }}>
             <input id="site-footer" className="input" maxLength={500} value={footer ?? d.footer} placeholder="es. Ricetta Quadra srl · via Roma 1, Bari · P.IVA 01234567890" onChange={(e) => setFooter(e.target.value)} />
             <button className="btn sm" disabled={footer === null || footer === d.footer} onClick={() => void save({ footer: footer ?? '' }, 'Piè di pagina salvato.').then(() => setFooter(null))}>
+              Salva
+            </button>
+          </div>
+        </Field>
+        <Field label="Email dell’assistenza" htmlFor="site-support" hint="Pubblica: compare nella pagina /supporto e nelle schede dell’Assistente AI su Claude e ChatGPT.">
+          <div className="row" style={{ gap: 8 }}>
+            <input id="site-support" className="input" type="email" maxLength={160} value={mail ?? d.supportEmail} placeholder="es. assistenza@ricettaquadra.it" onChange={(e) => setMail(e.target.value)} />
+            <button className="btn sm" disabled={mail === null || mail === d.supportEmail} onClick={() => void save({ supportEmail: mail ?? '' }, 'Email dell’assistenza salvata.').then(() => setMail(null))}>
+              Salva
+            </button>
+          </div>
+        </Field>
+        <Field label="Codice di verifica del dominio per ChatGPT" htmlFor="site-openai" hint="Lo dà OpenAI quando pubblichi l’Assistente AI: incollalo qui e il sito lo mostra all’indirizzo /.well-known/openai-apps-challenge. Dopo la verifica puoi lasciarlo.">
+          <div className="row" style={{ gap: 8 }}>
+            <input id="site-openai" className="input" maxLength={500} value={tok ?? d.openaiChallenge} placeholder="incolla il codice" autoComplete="off" spellCheck={false} onChange={(e) => setTok(e.target.value.trim())} />
+            <button className="btn sm" disabled={tok === null || tok === d.openaiChallenge} onClick={() => void save({ openaiChallenge: tok ?? '' }, 'Codice salvato.').then(() => setTok(null))}>
               Salva
             </button>
           </div>

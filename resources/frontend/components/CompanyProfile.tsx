@@ -67,6 +67,7 @@ interface CompanyCard {
   profileUpdatedAt: string | null
   license: License | null
   users: number
+  empty: boolean
   admins: { name: string; email: string; lastLoginAt: string | null }[]
   pendingAdminInvitations: { id: string; email: string; expired: boolean }[]
   promoter: { name: string; code: string; via: string | null } | null
@@ -174,9 +175,59 @@ export function CompanyCardDrawer({ companyId, onClose }: { companyId: string; o
             )}
             <div className="muted">{c.promoter ? `Presentata da ${c.promoter.name} (codice ${c.promoter.code})` : 'Nessun promotore.'}</div>
           </div>
+          {c.empty && !c.archived ? <DemoDataBox companyId={c.id} onDone={() => void qc.invalidateQueries({ queryKey: ['platform'] })} /> : null}
         </div>
       )}
     </Drawer>
+  )
+}
+
+/** NUOVO (D42) — dati di esempio per un'azienda vuota (es. l'account dimostrativo per i revisori di Claude e ChatGPT). */
+function DemoDataBox({ companyId, onDone }: { companyId: string; onDone: () => void }) {
+  const toast = useToast()
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  return (
+    <>
+      <div className="section-title">Dati di esempio</div>
+      <p className="small muted" style={{ margin: 0 }}>
+        L’azienda è vuota. Puoi riempirla con un listino di esempio (24 prodotti, 7 ricette tra pizze, primi e semilavorati, prezzi in menu e costi fissi): serve per le demo e per
+        l’account di prova dei revisori dell’Assistente AI. Non usarlo per un cliente vero.
+      </p>
+      {!ask ? (
+        <div>
+          <button className="btn sm" onClick={() => setAsk(true)}>
+            Riempi con dati di esempio
+          </button>
+        </div>
+      ) : (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <span className="small">Confermi? I dati si potranno poi modificare o archiviare come tutti gli altri.</span>
+          <button className="btn sm" disabled={busy} onClick={() => setAsk(false)}>
+            Annulla
+          </button>
+          <button
+            className="btn sm primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                const r = await api.post<{ products: number; recipes: number; skipped: string[] }>(`/platform/companies/${companyId}/demo-data`, {})
+                toast(`Creati ${r.products} prodotti e ${r.recipes} ricette.${r.skipped.length ? ` Saltato: ${r.skipped.join(', ')} (non incluso nella licenza).` : ''}`)
+                setAsk(false)
+                onDone()
+              } catch (e) {
+                toast(errorMessage(e), 'err')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? <span className="spinner" /> : null} Sì, riempi
+          </button>
+        </div>
+      )}
+    </>
   )
 }
 
