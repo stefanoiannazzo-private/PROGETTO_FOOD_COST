@@ -1,0 +1,57 @@
+INFORMATIVA PRIVACY DI RICETTA QUADRA
+Ultimo aggiornamento: 3 dicembre 2026
+
+1. Chi tratta i dati
+Il titolare del trattamento è Cometoweb srl, Corso Taranto 19/C, 10154 Torino (TO), P.IVA e C.F. 13489530017 («Cometoweb», «noi»). Per qualsiasi domanda sulla privacy puoi scrivere a assistenza@ricettaquadra.it.
+
+Ricetta Quadra (www.ricettaquadra.it) è un servizio online per calcolare il costo delle ricette e la redditività di ristoranti, pizzerie e laboratori («il Servizio»). Questa informativa spiega quali dati trattiamo quando visiti il sito, usi il Servizio o lo colleghi a un assistente di intelligenza artificiale come Claude o ChatGPT.
+
+2. Quali dati trattiamo
+a) Dati dell'account: nome, email, password (conservata solo in forma cifrata non reversibile), ruolo nel locale, data dell'ultimo accesso.
+b) Dati del locale: ragione sociale o nome del locale, indirizzo, telefono e altri dati che il titolare del locale inserisce nell'anagrafica.
+c) Dati inseriti nel Servizio: prodotti, fornitori, prezzi, fatture e bollette caricate, ricette, prezzi in menu, costi fissi, attrezzature. Se il locale inserisce il personale, anche nome e costo orario dei dipendenti.
+d) Richieste di attivazione e registrazione: nome del referente, email, telefono, città, messaggio, eventuale codice promozionale, consenso alle comunicazioni.
+e) Dati tecnici: indirizzo IP, tipo di browser, data e ora delle operazioni, registro delle modifiche (chi ha fatto cosa e quando) e cookie tecnici di sessione, indispensabili per l'accesso. Non usiamo cookie di profilazione né strumenti pubblicitari.
+f) Assistente AI: se colleghi Ricetta Quadra a un assistente AI, conserviamo l'app collegata, il locale scelto, la data dell'autorizzazione e dell'ultimo uso e i codici di accesso (solo in forma cifrata non reversibile).
+
+3. Perché li trattiamo e su quale base
+- Fornire il Servizio, gestire account, licenze e assistenza: esecuzione del contratto (art. 6.1.b GDPR).
+- Sicurezza, prevenzione degli abusi, registro delle modifiche: legittimo interesse (art. 6.1.f).
+- Obblighi fiscali e contabili: obbligo di legge (art. 6.1.c).
+- Comunicazioni sulle novità del Servizio: solo con il tuo consenso (art. 6.1.a), revocabile in qualsiasi momento.
+
+4. Dati che il locale inserisce su altre persone
+Per i dati di dipendenti, fornitori e altre persone che il cliente inserisce nel Servizio (punto 2.c), il titolare del trattamento è il cliente (il locale) e Cometoweb agisce come responsabile del trattamento ai sensi dell'art. 28 GDPR, secondo quanto previsto dalle Condizioni d'uso.
+
+5. Assistente AI (Claude, ChatGPT e altre app compatibili)
+Il collegamento è facoltativo e lo attiva l'utente. Funziona così:
+- l'accesso avviene con il tuo account Ricetta Quadra e il tuo consenso esplicito (protocollo OAuth): l'assistente non riceve mai la tua password;
+- quando fai una domanda, l'assistente chiede a Ricetta Quadra solo i dati necessari per rispondere (per esempio il costo di una ricetta o i prezzi di un prodotto) e solo quelli che il tuo ruolo può vedere;
+- i dati che l'assistente riceve vengono trattati dal fornitore dell'assistente (per esempio Anthropic per Claude, OpenAI per ChatGPT) secondo le sue condizioni e la sua informativa, che hai accettato quando hai creato l'account presso di lui. Noi non riceviamo il contenuto delle tue conversazioni, ma solo le richieste di dati e le modifiche che l'assistente ci invia;
+- ogni modifica proposta dall'assistente mostra prima un'anteprima e si salva solo dopo la tua conferma;
+- puoi scollegare l'assistente in qualsiasi momento da Impostazioni → Assistente AI → App collegate: i codici di accesso vengono revocati subito.
+
+6. A chi comunichiamo i dati
+- Aruba S.p.A. (Italia): hosting del sito, del database e della posta elettronica.
+- Il fornitore dell'assistente AI che colleghi tu (punto 5).
+- Consulenti e autorità, quando richiesto dalla legge.
+Non vendiamo i dati e non li usiamo per pubblicità.
+
+7. Trasferimenti fuori dall'UE
+Il Servizio è ospitato in Italia. Se colleghi un assistente AI, i dati che l'assistente riceve possono essere trattati negli Stati Uniti dal suo fornitore, sulla base dell'EU-US Data Privacy Framework o delle clausole contrattuali standard della Commissione europea.
+
+8. Per quanto tempo
+- Account e dati del locale: per tutta la durata del contratto e fino a 12 mesi dopo la sua fine, poi vengono cancellati o resi anonimi, salvo richiesta di cancellazione anticipata.
+- Dati di fatturazione: 10 anni, per obbligo di legge.
+- Registri tecnici e di sicurezza: fino a 12 mesi.
+- Richieste di attivazione non accolte: fino a 12 mesi.
+- Autorizzazioni dell'assistente AI: fino alla revoca; i codici scaduti vengono eliminati entro 30 giorni.
+
+9. I tuoi diritti
+Puoi chiedere l'accesso ai tuoi dati, la rettifica, la cancellazione, la limitazione, la portabilità e opporti al trattamento basato sul legittimo interesse, scrivendo a assistenza@ricettaquadra.it. Puoi revocare in ogni momento il consenso alle comunicazioni. Se ritieni che il trattamento violi la normativa puoi presentare reclamo al Garante per la protezione dei dati personali (www.garanteprivacy.it).
+
+10. Sicurezza
+Usiamo connessioni cifrate (HTTPS), password e codici di accesso conservati in forma cifrata non reversibile, permessi per ruolo e un registro delle modifiche.
+
+11. Modifiche
+Possiamo aggiornare questa informativa; la data in alto indica l'ultima versione. Se le modifiche sono rilevanti te lo comunichiamo nel Servizio o via email.

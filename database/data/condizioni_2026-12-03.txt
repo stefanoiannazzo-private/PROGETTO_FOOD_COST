@@ -1,0 +1,42 @@
+CONDIZIONI D'USO DI RICETTA QUADRA
+Ultimo aggiornamento: 3 dicembre 2026
+
+1. Chi offre il Servizio
+Ricetta Quadra (www.ricettaquadra.it, «il Servizio») è offerto da Cometoweb srl, Corso Taranto 19/C, 10154 Torino (TO), P.IVA e C.F. 13489530017, REA TO-1366904 («Cometoweb», «noi»). Il Servizio è destinato a imprese e professionisti della ristorazione («il Cliente»); non è rivolto ai consumatori.
+
+2. Cosa fa il Servizio
+Il Servizio permette di registrare prodotti, prezzi, fornitori, ricette, personale, attrezzature e costi del locale e di calcolare il costo dei piatti, i margini e il punto di pareggio. I calcoli sono stime basate sui dati inseriti dal Cliente: il Cliente resta responsabile della correttezza dei dati e delle decisioni prese (prezzi, acquisti, menu).
+
+3. Account e accessi
+Il titolare del locale (amministratore) crea gli accessi per i collaboratori e ne sceglie il ruolo. Ogni utente custodisce le proprie credenziali e risponde dell'uso del proprio account. Il Cliente ci avvisa subito in caso di accessi non autorizzati.
+
+4. Licenza, prova e pagamenti
+L'uso del Servizio richiede una licenza attiva. Durata, servizi inclusi e prezzo sono quelli indicati al momento dell'attivazione o nell'offerta accettata. Alla scadenza, se la licenza non viene rinnovata, l'accesso ai dati può essere limitato; i dati restano a disposizione del Cliente per 12 mesi, durante i quali può chiederne l'esportazione.
+
+5. Assistente AI
+Se la licenza include il servizio «Assistente AI», il Cliente può collegare Ricetta Quadra ad assistenti di intelligenza artificiale di terzi (per esempio Claude di Anthropic o ChatGPT di OpenAI). In questo caso:
+a) il collegamento è facoltativo, lo autorizza ogni utente con il proprio account e si può revocare in qualsiasi momento dalle impostazioni;
+b) l'assistente accede solo ai dati e alle funzioni consentiti dal ruolo dell'utente;
+c) le modifiche proposte dall'assistente (prezzi, ricette, prodotti, fatture) mostrano un'anteprima e vengono salvate solo dopo la conferma dell'utente, che ne è responsabile;
+d) le risposte dell'assistente possono contenere errori o interpretazioni non corrette: i valori di riferimento sono quelli mostrati in Ricetta Quadra;
+e) l'uso dell'assistente è regolato anche dalle condizioni del suo fornitore, che il Cliente accetta direttamente con lui. Cometoweb non risponde del funzionamento dei servizi di terzi.
+
+6. Uso consentito
+Il Cliente non può: usare il Servizio per attività illecite; tentare di accedere a dati di altri clienti; aggirare limiti, licenze o misure di sicurezza; sovraccaricare il Servizio con richieste automatiche diverse da quelle previste (compreso l'Assistente AI); rivendere il Servizio senza accordo scritto.
+
+7. Dati del Cliente
+I dati inseriti restano del Cliente. Cometoweb li usa solo per fornire il Servizio, assisterlo e garantirne la sicurezza. Per i dati personali di terzi inseriti dal Cliente (per esempio dipendenti), il Cliente è titolare del trattamento e nomina Cometoweb responsabile del trattamento ai sensi dell'art. 28 GDPR: Cometoweb tratta tali dati solo su istruzione del Cliente e per le finalità del Servizio, garantisce la riservatezza del personale autorizzato, adotta misure di sicurezza adeguate, si avvale dei sub-responsabili indicati nell'Informativa privacy (informando il Cliente delle modifiche), assiste il Cliente nelle richieste degli interessati, comunica senza ritardo eventuali violazioni e, alla fine del contratto, cancella o restituisce i dati. Il trattamento dei dati è descritto nell'Informativa privacy.
+
+8. Disponibilità e assistenza
+Facciamo il possibile per mantenere il Servizio disponibile e sicuro, ma possono esserci interruzioni per manutenzione, aggiornamenti o cause esterne. L'assistenza è disponibile ai contatti indicati alla pagina www.ricettaquadra.it/supporto.
+
+9. Responsabilità
+Nei limiti consentiti dalla legge, Cometoweb non risponde di danni indiretti, mancati guadagni o decisioni commerciali prese sulla base dei calcoli del Servizio o delle risposte di un assistente AI. In ogni caso la responsabilità di Cometoweb è limitata all'importo pagato dal Cliente per la licenza nei 12 mesi precedenti l'evento. Restano salvi i casi di dolo o colpa grave.
+
+10. Modifiche
+Possiamo aggiornare queste condizioni e il Servizio. Le modifiche rilevanti vengono comunicate con almeno 30 giorni di anticipo; il Cliente che non le accetta può recedere prima della loro entrata in vigore.
+
+11. Legge e foro
+Queste condizioni sono regolate dalla legge italiana. Per ogni controversia è competente in via esclusiva il Foro di Torino.
+
+Contatti: assistenza@ricettaquadra.it
