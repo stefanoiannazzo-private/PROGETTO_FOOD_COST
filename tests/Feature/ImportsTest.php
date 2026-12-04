@@ -464,4 +464,25 @@ class ImportsTest extends TestCase
         $this->assertSame('failed', $imp['status']);
         $this->assertMatchesRegularExpression('/limite di 3 righe/', $imp['error']);
     }
+
+    /** NUOVO — un codice di un altro prodotto non rinomina nulla; un nome già presente aggiorna invece di creare un doppione. */
+    public function test_codice_di_un_altro_prodotto_e_abbinamento_per_nome(): void
+    {
+        $this->applyListino(); // FAR-00 Farina 00, CAF-01 Caffè in grani, CAR-01 Carote, Zucchero semolato
+        $csv = implode("\r\n", [
+            'Codice;Nome;Categoria;Fornitore;Prezzo confezione;Contenuto confezione;Unità contenuto;Data prezzo',
+            'FAR-00;ARANCE NAVEL;Frutta;Orto;1,65;1;kg;04/12/2026',
+            'X-999;Carote;Verdure;Orto;6,00;5;kg;04/12/2026',
+            'CAF-01;Caffè in grani;Bevande;Torrefazione;1.300,00;60;kg;04/12/2026',
+        ]);
+        $r = $this->upload($this->admin, 'ingredients', 'n.csv', $csv);
+        $this->validate($this->admin, $r->body['id'], $r->body['suggestedMapping'], ['delimiter' => ';']);
+        $rows = collect($this->ok($this->admin->get("/api/imports/{$r->body['id']}/rows"))['data'])->keyBy(fn ($x) => $x['rowNumber'] ?? $x['row_number']);
+        $this->assertSame('error', $rows[2]['action']);
+        $this->assertStringContainsString('nel tuo archivio è «Farina 00»', $rows[2]['errors'][0]);
+        $this->assertSame('update', $rows[3]['action'], 'stesso nome: niente doppione');
+        $this->assertStringContainsString('Abbinato per nome', implode(' ', $rows[3]['warnings']));
+        $this->assertSame('update', $rows[4]['action']);
+        $this->assertSame([], $rows[4]['errors'] ?? []);
+    }
 }

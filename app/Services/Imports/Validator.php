@@ -41,9 +41,12 @@ final class Validator
         $existing = [];
         $existingNames = [];
         if ($type === 'ingredients') {
-            foreach (DB::table('ingredients')->where('company_id', $companyId)->get(['id', 'code', 'package_unit', 'name']) as $r) {
+            foreach (DB::table('ingredients')->where('company_id', $companyId)->orderByRaw('archived_at is not null')->orderBy('created_at')->get(['id', 'code', 'package_unit', 'name', 'archived_at']) as $r) {
                 $existing[mb_strtolower($r->code)] = ['id' => $r->id, 'unit' => $r->package_unit, 'name' => $r->name];
-                $existingNames[mb_strtolower($r->name)] = true;
+                // NUOVO: per nome si abbina solo un prodotto attivo (il primo creato), per non creare doppioni
+                if ($r->archived_at === null) {
+                    $existingNames[mb_strtolower(trim($r->name))] ??= ['id' => $r->id, 'unit' => $r->package_unit, 'name' => $r->name, 'code' => $r->code];
+                }
             }
         } else {
             foreach (DB::table('employees')->where('company_id', $companyId)->get(['id', 'code', 'first_name', 'last_name']) as $r) {
@@ -255,6 +258,22 @@ final class Validator
         }
     }
 
+    /** NUOVO: stesso prodotto se le parole significative coincidono o quasi (es. «GUANCIALE stagionato» e «Guanciale stagionato 1/2»). */
+    private static function sameProduct(string $a, string $b): bool
+    {
+        if (mb_strtolower(trim($a)) === mb_strtolower(trim($b))) {
+            return true;
+        }
+        $x = array_values(array_unique(PriceList::stems($a)));
+        $y = array_values(array_unique(PriceList::stems($b)));
+        if (! $x || ! $y) {
+            return false;
+        }
+        $common = count(array_intersect($x, $y));
+
+        return $common / min(count($x), count($y)) >= 0.6;
+    }
+
     private static function normalizeIngredient(array &$s, callable $get, array $o, array $existing, array $names): void
     {
         $nf = $o['numberFormat'];
@@ -275,6 +294,20 @@ final class Validator
         }
         self::decideAction($s, $code, $o, $existing, $generated);
         $hit = $code ? ($existing[mb_strtolower($code)] ?? null) : null;
+
+        // NUOVO: un codice che nel tuo archivio è di un altro prodotto non deve rinominarlo
+        if ($hit && self::t($name) && ! self::sameProduct($hit['name'], $name)) {
+            $s['errors'][] = "Il codice {$code} nel tuo archivio è «{$hit['name']}», non «{$name}»: l’importazione lo rinominerebbe. Togli il codice dalla riga (verrà abbinato per nome o generato) oppure usa il codice giusto.";
+        }
+        // NUOVO: codice sconosciuto ma prodotto con lo stesso nome già presente → si aggiorna quello invece di creare un doppione
+        $byName = self::t($name) ? ($names[mb_strtolower(trim($name))] ?? null) : null;
+        if ($s['action'] === 'create' && is_array($byName) && $o['onExisting'] === 'update') {
+            $s['action'] = 'update';
+            $s['target_id'] = $byName['id'];
+            $hit = $byName;
+            $s['warnings'] = array_values(array_filter($s['warnings'], fn ($w) => ! str_starts_with($w, 'Codice mancante')));
+            $s['warnings'][] = "Abbinato per nome a «{$byName['name']}» (codice {$byName['code']}): verrà aggiornato invece di creare un doppione.";
+        }
 
         if ($s['action'] === 'create') {
             if (! self::t($name)) {
