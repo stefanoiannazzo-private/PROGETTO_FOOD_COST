@@ -107,6 +107,8 @@ final class IngredientController extends Controller
             'favorite' => S::enum(['all', '1'])->default('all'),
             // NUOVO (D48): prodotti «Da completare» dopo l'importazione automatica delle fatture
             'review' => S::enum(['all', '1'])->default('all'),
+            // NUOVO: completi / con qualcosa che manca (prezzo, categoria, peso del pezzo o avviso «Da completare»)
+            'state' => S::enum(['all', 'ok', 'incomplete'])->default('all'),
         ]));
         $cid = $ctx->companyId();
         $date = $q['date'] ?? Clock::today();
@@ -143,6 +145,14 @@ final class IngredientController extends Controller
         }
         if ($q['review'] === '1') {
             $query->whereNotNull('i.review_notes');
+        }
+        if ($q['state'] !== 'all') {
+            $missing = function ($w) use ($cid) {
+                $w->whereNotNull('i.review_notes')->orWhereNull('p.package_price')->orWhereNull('i.category')
+                    ->orWhere('i.category', \App\Support\CategoryGuess::UNCLASSIFIED)
+                    ->orWhere(fn ($x) => NonFood::needsWeightWhere($x, $cid));
+            };
+            $q['state'] === 'incomplete' ? $query->where($missing) : $query->whereNot($missing);
         }
         $nfMap = NonFood::categoryMap($cid);
         $sortCol = self::SORTS[$q['sort'] ?? 'name'] ?? self::SORTS['name'];

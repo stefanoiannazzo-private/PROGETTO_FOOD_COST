@@ -68,6 +68,14 @@ class AutoInvoiceImportTest extends TestCase
         $this->assertContains($myst->id, array_column($list['data'], 'id'));
         $this->assertNotNull(array_values(array_filter($list['data'], fn ($x) => $x['id'] === $myst->id))[0]['review']);
 
+        // completi / manca qualcosa: si dividono tutto l'elenco
+        $all = $this->ok($this->a->get('/api/ingredients?pageSize=100'))['meta']['total'];
+        $ok = $this->ok($this->a->get('/api/ingredients?state=ok&pageSize=100'));
+        $inc = $this->ok($this->a->get('/api/ingredients?state=incomplete&pageSize=100'));
+        $this->assertSame($all, $ok['meta']['total'] + $inc['meta']['total']);
+        $this->assertContains($myst->id, array_column($inc['data'], 'id'));
+        $this->assertNotContains($myst->id, array_column($ok['data'], 'id'));
+
         // categoria assegnata a blocchi: resta solo il peso
         $this->ok($this->a->post('/api/ingredients/bulk', ['ids' => [$myst->id], 'category' => 'Dispensa']));
         $this->assertSame(['weight'], array_column(json_decode(DB::table('ingredients')->where('id', $myst->id)->value('review_notes'), true), 'code'));

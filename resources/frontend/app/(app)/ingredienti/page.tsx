@@ -237,9 +237,20 @@ export default function IngredientsPage() {
               <option value="all">Con e senza peso</option>
               <option value="missing">Manca il peso del pezzo</option>
             </select>
-            <select className="input" value={state.filters.review ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, review: e.target.value } })} aria-label="Da completare">
-              <option value="all">Completi e da completare</option>
-              <option value="1">Da completare</option>
+            {/* NUOVO: completi / a cui manca qualcosa (prezzo, categoria, peso del pezzo, avviso dalle fatture) */}
+            <select
+              className="input"
+              value={state.filters.review === '1' ? 'flagged' : (state.filters.state ?? 'all')}
+              onChange={(e) => {
+                const v = e.target.value
+                update({ filters: { ...state.filters, state: v === 'ok' || v === 'incomplete' ? v : 'all', review: v === 'flagged' ? '1' : 'all' } })
+              }}
+              aria-label="Completezza dei dati"
+            >
+              <option value="all">Completi e incompleti</option>
+              <option value="ok">Solo completi</option>
+              <option value="incomplete">Manca qualcosa</option>
+              <option value="flagged">Da completare (dalle fatture)</option>
             </select>
             <select className="input" value={state.filters.favorite ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, favorite: e.target.value } })} aria-label="Preferiti">
               <option value="all">Preferiti e non</option>
