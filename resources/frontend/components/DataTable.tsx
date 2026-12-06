@@ -158,7 +158,7 @@ export function DataTable<T extends { id: string }>({
                   key={row.id}
                   className={onRowClick || rowHref ? 'clickable' : undefined}
                   onClick={(e) => {
-                    if ((e.target as HTMLElement).closest('a,button,input,select')) return
+                    if ((e.target as HTMLElement).closest('a,button,input,select,label')) return
                     if (rowHref) {
                       const href = rowHref(row)
                       if (e.metaKey || e.ctrlKey) window.open(href, '_blank')

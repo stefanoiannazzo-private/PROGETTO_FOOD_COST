@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { date, euro, euroPer, num } from '@/lib/num'
 import { useCan } from '@/lib/session'
@@ -12,7 +12,7 @@ import { DataTable, useList, useListState, type Column } from '@/components/Data
 import { CreateIngredientDrawer } from '@/components/IngredientForm'
 import { CategoriesDrawer } from '@/components/CategoriesDrawer'
 import { DuplicatesDrawer, useDuplicates } from '@/components/DuplicatesDrawer'
-import { Empty, Icon } from '@/components/ui'
+import { Empty, errorMessage, Icon, useToast } from '@/components/ui'
 import { ChangedBadge, ChangedListBanner, useChangedSet } from '@/components/ChangeAlerts'
 import { useQuickAction } from '@/lib/quick'
 
@@ -38,6 +38,21 @@ export default function IngredientsPage() {
   const can = useCan()
   const [state, update] = useListState('ingredients', { sort: 'name' })
   const query = useList<Row>('ingredients', '/ingredients', state)
+  // NUOVO (D46): ?category=… (es. «Da classificare» dall'importazione rapida) e modifica a blocchi
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('category')
+    if (c) update({ filters: { category: c } })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const pageIds = query.data?.data.map((r) => r.id) ?? []
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => sel.has(id))
+  const toggle = (id: string) => setSel((s) => {
+    const n = new Set(s)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    return n
+  })
   const [creating, setCreating] = useState(false)
   const [categories, setCategories] = useState(false)
   const [dups, setDups] = useState(false)
@@ -49,6 +64,27 @@ export default function IngredientsPage() {
   const changed = useChangedSet('ingredient')
 
   const columns: Column<Row>[] = [
+    ...(can('ingredients.manage')
+      ? ([
+          {
+            key: 'sel',
+            label: (
+              <input
+                type="checkbox"
+                checked={allOnPage}
+                onChange={() => setSel((s) => {
+                  const n = new Set(s)
+                  pageIds.forEach((id) => (allOnPage ? n.delete(id) : n.add(id)))
+                  return n
+                })}
+                aria-label="Seleziona tutti i prodotti della pagina"
+              />
+            ),
+            className: 'sel-col',
+            render: (r) => <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Seleziona ${r.name}`} />,
+          },
+        ] as Column<Row>[])
+      : []),
     { key: 'code', label: 'Codice', sortable: true, render: (r) => <span className="mono">{r.code}</span> },
     {
       key: 'name',
@@ -143,6 +179,18 @@ export default function IngredientsPage() {
           </button>
         </div>
       ) : null}
+      {cats.data?.data.includes('Da classificare') && state.filters.category !== 'Da classificare' ? (
+        <div className="alert warn" style={{ marginBottom: 12 }}>
+          <Icon name="alert" />
+          <div className="grow">
+            Alcuni prodotti delle fatture sono <strong>da classificare</strong>: selezionali e assegna la categoria in un colpo solo.
+          </div>
+          <button className="btn sm" onClick={() => update({ filters: { ...state.filters, category: 'Da classificare' } })}>
+            Mostrali
+          </button>
+        </div>
+      ) : null}
+      {sel.size > 0 ? <BulkBar ids={[...sel]} onDone={() => setSel(new Set())} /> : null}
       <DataTable
         columns={columns}
         query={query}
@@ -154,7 +202,7 @@ export default function IngredientsPage() {
           <>
             <select className="input" value={state.filters.category ?? ''} onChange={(e) => update({ filters: { ...state.filters, category: e.target.value } })} aria-label="Categoria">
               <option value="">Tutte le categorie</option>
-              {cats.data?.data.map((c) => (
+              {[...(cats.data?.data ?? []), ...(state.filters.category && !cats.data?.data.includes(state.filters.category) ? [state.filters.category] : [])].map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -192,5 +240,43 @@ export default function IngredientsPage() {
       {categories ? <CategoriesDrawer onClose={() => setCategories(false)} /> : null}
       {dups ? <DuplicatesDrawer onClose={() => setDups(false)} /> : null}
     </>
+  )
+}
+
+/** NUOVO (D46) — stessa categoria o fornitore per i prodotti selezionati. */
+function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [category, setCategory] = useState('')
+  const [supplier, setSupplier] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async (body: { category?: string; supplier?: string }) => {
+    setBusy(true)
+    try {
+      const r = await api.post<{ updated: number }>('/ingredients/bulk', { ids, ...body })
+      toast(`${r.updated} prodotti aggiornati`)
+      void qc.invalidateQueries({ queryKey: ['ingredients'] })
+      onDone()
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="bulk-bar" role="region" aria-label="Modifica a blocchi">
+      <strong>{ids.length === 1 ? '1 selezionato' : `${ids.length} selezionati`}</strong>
+      <input className="input" style={{ width: 200 }} list="ingredient-categories" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Categoria" aria-label="Categoria da assegnare" />
+      <button className="btn sm primary" disabled={busy || !category.trim()} onClick={() => void save({ category: category.trim() })}>
+        Assegna categoria
+      </button>
+      <input className="input" style={{ width: 200 }} value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Fornitore" aria-label="Fornitore da assegnare" />
+      <button className="btn sm" disabled={busy || !supplier.trim()} onClick={() => void save({ supplier: supplier.trim() })}>
+        Assegna fornitore
+      </button>
+      <button className="btn sm ghost" onClick={onDone}>
+        Deseleziona
+      </button>
+    </div>
   )
 }

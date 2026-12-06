@@ -188,7 +188,7 @@ class SupplierInvoicesTest extends TestCase
         ])]))['created'][0];
         $inv = $this->ok($this->a->get("/api/supplier-invoices/{$id}"));
         $sg = array_map(fn ($l) => $l['suggestion'], $inv['lines']);
-        $this->assertNull($inv['lines'][0]['suggestion']);
+        $this->assertSame('new', $inv['lines'][0]['suggestion']['action'], 'nuovo, con la categoria proposta (D46)');
         $this->assertSame(['ignore', true], [$sg[1]['action'], $sg[1]['free']]);
         $this->assertSame(['ignore', true, $plin], [$sg[2]['action'], $sg[2]['free'], $sg[2]['ingredientId']]);
         $this->assertSame(['new', true], [$sg[3]['action'], $sg[3]['free']]);
@@ -315,5 +315,59 @@ class SupplierInvoicesTest extends TestCase
         $other = $this->createCompany('Altra');
         $this->addMember($other, $this->createUser('x@altra.test', 'X'), 'admin');
         $this->assertSame(404, $this->loginAs('x@altra.test')->get("/api/supplier-invoices/{$id}")->status);
+    }
+
+    /** NUOVO (D46) — importazione rapida: righe sicure registrate subito, righe dubbie in sospeso finché non le confermi. */
+    public function test_importazione_rapida(): void
+    {
+        $mozz = $this->ok($this->a->post('/api/ingredients', ['name' => 'Mozzarella fiordilatte', 'category' => 'Latte e derivati', 'supplier' => 'Altro fornitore',
+            'packageContent' => '1', 'packageUnit' => 'kg', 'usageUnit' => 'g', 'initialPrice' => ['packagePrice' => '7', 'validFrom' => '2026-11-01']]))['id'];
+        $ids = $this->ok($this->upload([
+            'a.xml' => self::xmlLines('Q/1', '2026-11-20', [
+                ['M1', 'MOZZARELLA FIORDILATTE', '10', 'KG', '7.20', 0],   // esistente, prezzo +3%
+                ['B1', 'BURRATA 125 GR', '4', 'NR', '1.50', 0],             // nuovo, latticini, 125 g
+                ['X1', 'ARTICOLO MISTERIOSO', '1', 'NR', '5', 0],           // categoria sconosciuta e peso mancante → in sospeso
+                ['G1', 'GUANCIALE STAGIONATO', '2', 'KG', '15', 0],         // nuovo, salumi (categoria del catalogo)
+            ]),
+            'b.xml' => self::xmlLines('Q/2', '2026-11-27', [
+                ['M1', 'MOZZARELLA FIORDILATTE', '5', 'KG', '12', 0],       // +67% → in sospeso
+            ]),
+        ]))['created'];
+        $plan = $this->ok($this->a->post('/api/supplier-invoices/quick/plan', ['ids' => $ids]));
+        $this->assertSame(['invoices' => 2, 'prices' => 1, 'new' => 2, 'ignored' => 0, 'free' => 0, 'held' => 2], $plan['summary']);
+        $reasons = array_merge(...array_map(fn ($h) => $h['reasons'], $plan['held']));
+        $this->assertContains('categoria non riconosciuta', $reasons);
+        $this->assertContains('manca il peso del pezzo', $reasons);
+        $this->assertTrue((bool) array_filter($reasons, fn ($r) => str_starts_with($r, 'prezzo +')), json_encode($reasons));
+
+        $r = $this->ok($this->a->post('/api/supplier-invoices/quick/apply', ['ids' => $ids]));
+        $this->assertSame([2, 2, 3, 2], [$r['invoices'], $r['created'], $r['prices'], $r['held']]);
+        $burrata = \Illuminate\Support\Facades\DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Burrata 125 Gr')->first();
+        $this->assertSame(['Latte e derivati', '125', 'g'], [$burrata->category, \App\Domain\Costing\Dec::of($burrata->package_content)->toFixed(), $burrata->package_unit]);
+        $this->assertSame('Salumi', \Illuminate\Support\Facades\DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Guanciale Stagionato')->value('category'));
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('ingredients')->where('company_id', $this->company)->where('name', 'like', 'Articolo%')->count(), 'riga in sospeso non registrata');
+        $this->assertSame(['2026-11-20'], \Illuminate\Support\Facades\DB::table('ingredient_prices')->where('ingredient_id', $mozz)->where('valid_from', '>', '2026-11-01')->pluck('valid_from')->all());
+
+        $list = collect($this->ok($this->a->get('/api/supplier-invoices'))['data'])->keyBy('number');
+        $this->assertSame(['partial', 1], [$list['Q/1']['status'], $list['Q/1']['held']]);
+        $inv = $this->ok($this->a->get("/api/supplier-invoices/{$list['Q/2']['id']}"));
+        $this->assertCount(1, $inv['lines']);
+        $this->assertStringStartsWith('prezzo +', $inv['lines'][0]['heldReasons'][0]);
+        // confermo il prezzo in sospeso: la fattura diventa importata e il riepilogo si somma
+        $this->ok($this->a->post("/api/supplier-invoices/{$list['Q/2']['id']}/confirm", ['lines' => [['n' => 1, 'action' => 'existing', 'ingredientId' => $mozz, 'mode' => 'kg']]]));
+        $this->assertSame('applied', \Illuminate\Support\Facades\DB::table('supplier_invoices')->where('id', $list['Q/2']['id'])->value('status'));
+        $q1 = $this->ok($this->a->get("/api/supplier-invoices/{$list['Q/1']['id']}"));
+        $this->assertSame(['Da classificare', 'new'], [$q1['lines'][0]['suggestion']['category'], $q1['lines'][0]['suggestion']['action']]);
+        $this->ok($this->a->post("/api/supplier-invoices/{$list['Q/1']['id']}/confirm", ['lines' => [['n' => 3, 'action' => 'ignore']]]));
+        $s = json_decode((string) \Illuminate\Support\Facades\DB::table('supplier_invoices')->where('id', $list['Q/1']['id'])->value('summary'), true);
+        $this->assertSame([2, 3, 1], [$s['created'], $s['prices'], $s['ignored']]);
+        // una seconda importazione rapida non ritocca le fatture già importate
+        $this->assertSame(0, $this->ok($this->a->post('/api/supplier-invoices/quick/plan', ['ids' => $ids]))['summary']['invoices']);
+        // modifica a blocchi della categoria
+        $two = \Illuminate\Support\Facades\DB::table('ingredients')->where('company_id', $this->company)->whereIn('name', ['Burrata 125 Gr', 'Guanciale Stagionato'])->pluck('id')->all();
+        $this->assertSame(422, $this->a->post('/api/ingredients/bulk', ['ids' => $two])->status);
+        $this->assertSame(403, $this->loginAs('op@fat.test')->post('/api/ingredients/bulk', ['ids' => $two, 'category' => 'Prova'])->status);
+        $this->assertSame(2, $this->ok($this->a->post('/api/ingredients/bulk', ['ids' => $two, 'category' => 'Banco frigo']))['updated']);
+        $this->assertSame(2, \Illuminate\Support\Facades\DB::table('ingredients')->whereIn('id', $two)->where('category', 'Banco frigo')->count());
     }
 }

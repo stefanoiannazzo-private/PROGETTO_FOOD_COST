@@ -1154,3 +1154,16 @@ span.ellipsis.topbar-company { display: inline-block; }
   .mn-extra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mn-extra > :first-child { grid-column: 1 / -1; }
 }
+
+/* NUOVO (D46): importazione rapida delle fatture */
+.qi-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.qi-metrics > div { background: var(--surface-2, #f6f5f2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.qi-metrics span { font-size: 12.5px; color: var(--muted); }
+.qi-metrics b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.qi-metrics .warn b { color: var(--warn); }
+.qi-row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
+.qi-desc { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.qi-reasons { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 50%; }
+@media (max-width: 720px) { .qi-row { flex-direction: column; } .qi-reasons { max-width: none; justify-content: flex-start; } }
+.bulk-bar { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--surface, #fff); border: 1px solid var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+.sel-col { width: 34px; }

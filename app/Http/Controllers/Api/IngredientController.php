@@ -639,6 +639,27 @@ final class IngredientController extends Controller
         return ['ok' => true, 'affectedRecipes' => Costing::describeRecipes($cid, $affected)];
     }
 
+    /** NUOVO (D46) — modifica a blocchi: stessa categoria e/o fornitore per più prodotti (es. quelli «Da classificare»). */
+    public function bulk(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage');
+        $cid = $ctx->companyId();
+        $b = $this->parseBody($req, S::object([
+            'ids' => S::array(S::uuid())->min(1)->max(500),
+            'category' => S::optText(80),
+            'supplier' => S::optText(160),
+        ])->refine(fn ($x) => ! empty($x['category']) || ! empty($x['supplier']), 'Indica la categoria o il fornitore da assegnare.'));
+        $ids = DB::table('ingredients')->where('company_id', $cid)->whereIn('id', array_values(array_unique($b['ids'])))->pluck('id')->all();
+        $set = array_filter(['category' => $b['category'] ?? null, 'supplier' => $b['supplier'] ?? null], fn ($v) => $v !== null && $v !== '');
+        if ($ids) {
+            DB::table('ingredients')->whereIn('id', $ids)->update([...$set, 'updated_at' => Clock::now(), 'lock_version' => DB::raw('lock_version + 1')]);
+            Audit::log($cid, $ctx->userId(), 'ingredient', $ids[0], 'bulk_updated', [...$set, 'count' => count($ids)]);
+        }
+
+        return ['updated' => count($ids)];
+    }
+
+
     /** NUOVO (D39) — stellina «preferito»: non cambia la versione del prodotto (nessun conflitto con chi lo sta modificando). */
     public function favorite(Request $req, string $id): array
     {

@@ -11,6 +11,7 @@ import { IMPORT_STATUS as STATUS_LABEL } from '@/lib/labels'
 import { PageHead } from '@/components/AppShell'
 import { Empty, errorMessage, Icon, Skeleton } from '@/components/ui'
 import { useQuickAction } from '@/lib/quick'
+import { QuickInvoiceImport } from '@/components/QuickInvoiceImport'
 
 interface ImportRow {
   id: string
@@ -27,7 +28,7 @@ interface ImportRow {
 /** NUOVO — fatture elettroniche dei fornitori */
 interface InvoiceRow {
   id: string
-  status: 'draft' | 'applied'
+  status: 'draft' | 'applied' | 'partial'
   supplier: string
   number: string
   date: string | null
@@ -35,6 +36,8 @@ interface InvoiceRow {
   fileName: string
   lineCount: number
   summary: { created: number; prices: number; ignored: number; skipped: number } | null
+  /** NUOVO (D46): righe in sospeso dell'importazione rapida */
+  held: number
   createdAt: string
   createdBy: string | null
 }
@@ -59,6 +62,9 @@ export default function ImportsPage() {
   const canInvoices = can('imports.manage') && can('ingredients.manage') && can('costs.read')
   const inv = useQuery({ queryKey: ['supplier-invoices'], queryFn: () => api.get<{ data: InvoiceRow[] }>('/supplier-invoices'), enabled: canInvoices })
   const [invResult, setInvResult] = useState<InvoiceUpload | null>(null)
+  // NUOVO (D46): fatture da importare con l'importazione rapida
+  const [quickIds, setQuickIds] = useState<string[] | null>(null)
+  const drafts = (inv.data?.data ?? []).filter((i) => i.status === 'draft')
   const invRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -90,11 +96,9 @@ export default function ImportsPage() {
       files.forEach((f) => fd.append('files[]', f))
       const r = await api.upload<InvoiceUpload>('/supplier-invoices', fd)
       qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
-      if (r.created.length === 1 && !r.duplicates.length && !r.errors.length) {
-        router.push(`/importazioni/fatture/${r.created[0]}`)
-        return
-      }
       setInvResult(r)
+      // NUOVO (D46): si parte dall'importazione rapida; chi vuole abbina a mano dalla lista
+      if (r.created.length) setQuickIds(r.created)
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -161,7 +165,7 @@ export default function ImportsPage() {
                 </div>
                 {invResult ? (
                   <div className="stack">
-                    {invResult.created.length ? <div className="alert ok">{invResult.created.length === 1 ? '1 fattura pronta' : `${invResult.created.length} fatture pronte`} da abbinare: le trovi qui sotto.</div> : null}
+                    {invResult.created.length && !quickIds ? <div className="alert ok">{invResult.created.length === 1 ? '1 fattura pronta' : `${invResult.created.length} fatture pronte`} da abbinare: le trovi qui sotto.</div> : null}
                     {invResult.duplicates.length ? (
                       <div className="alert warn">
                         <div>
@@ -218,10 +222,28 @@ export default function ImportsPage() {
           </div>
         </div>
 
+        {quickIds ? (
+          <>
+            <QuickInvoiceImport key={quickIds.join(',')} ids={quickIds} onClose={() => setQuickIds(null)} />
+            <p className="small faint" style={{ margin: '-8px 0 0' }}>
+              Preferisci decidere riga per riga?{' '}
+              <button className="link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => router.push(`/importazioni/fatture/${quickIds[0]}`)}>
+                Abbina a mano
+              </button>
+              .
+            </p>
+          </>
+        ) : null}
+
         {canInvoices && inv.data && inv.data.data.length ? (
           <div className="card">
             <div className="card-head">
               <h2>Fatture dei fornitori</h2>
+              {drafts.length > 1 && !quickIds ? (
+                <button className="btn sm primary" onClick={() => setQuickIds(drafts.map((d) => d.id))}>
+                  <Icon name="upload" /> Importazione rapida ({drafts.length})
+                </button>
+              ) : null}
             </div>
             <table className="table">
               <thead>
@@ -245,7 +267,15 @@ export default function ImportsPage() {
                       n. {i.number}
                       {i.date ? ` del ${date(i.date)}` : ''}
                     </td>
-                    <td>{i.status === 'draft' ? <span className="badge warn">Da abbinare</span> : <span className="badge ok">Importata</span>}</td>
+                    <td>
+                      {i.status === 'draft' ? (
+                        <span className="badge warn">Da abbinare</span>
+                      ) : i.status === 'partial' ? (
+                        <span className="badge warn">Da controllare · {i.held} {i.held === 1 ? 'riga' : 'righe'}</span>
+                      ) : (
+                        <span className="badge ok">Importata</span>
+                      )}
+                    </td>
                     <td className="num">{i.total ? euro(i.total) : '—'}</td>
                     <td className="small">{i.summary ? `${i.summary.created} nuovi · ${i.summary.prices} prezzi · ${i.summary.ignored} ignorate` : `${i.lineCount} righe`}</td>
                   </tr>

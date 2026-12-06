@@ -132,6 +132,7 @@ Route::get('/ingredients', [IngredientController::class, 'index']);
 Route::get('/ingredients/categories', [IngredientController::class, 'categories']);
 Route::get('/ingredients/duplicates', [IngredientController::class, 'duplicates']);
 Route::post('/ingredients/merge', [IngredientController::class, 'merge']);
+Route::post('/ingredients/bulk', [IngredientController::class, 'bulk']); // NUOVO (D46)
 Route::post('/ingredients/duplicates/ignore', [IngredientController::class, 'ignoreDuplicates']);
 Route::get('/ingredients/category-settings', [IngredientController::class, 'categorySettings']);
 Route::put('/ingredients/category-settings', [IngredientController::class, 'updateCategorySetting']);
@@ -225,6 +226,8 @@ Route::post('/alerts/seen', [AlertController::class, 'seen']);
 // NUOVO — fatture elettroniche dei fornitori (XML / P7M / ZIP) caricate dalla pagina Importazioni
 Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index']);
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'upload']);
+Route::post('/supplier-invoices/quick/plan', [SupplierInvoiceController::class, 'quickPlan']); // NUOVO (D46)
+Route::post('/supplier-invoices/quick/apply', [SupplierInvoiceController::class, 'quickApply']);
 Route::get('/supplier-invoices/{id}', [SupplierInvoiceController::class, 'show']);
 Route::get('/supplier-invoices/{id}/file', [SupplierInvoiceController::class, 'file']);
 Route::post('/supplier-invoices/{id}/confirm', [SupplierInvoiceController::class, 'confirm']);

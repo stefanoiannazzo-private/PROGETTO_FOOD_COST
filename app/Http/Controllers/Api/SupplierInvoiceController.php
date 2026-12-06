@@ -38,8 +38,8 @@ final class SupplierInvoiceController extends Controller
         $ctx = $this->requireCompany($req, ...self::PERMS);
         $rows = DB::table('supplier_invoices as s')->leftJoin('users as u', 'u.id', '=', 's.created_by')
             ->where('s.company_id', $ctx->companyId())
-            ->orderByRaw("s.status = 'draft' DESC")->orderByDesc('s.created_at')->limit(200)
-            ->get(['s.id', 's.status', 's.supplier_name', 's.number', 's.invoice_date', 's.total_amount', 's.original_name', 's.summary', 's.lines', 's.created_at', 's.applied_at', 'u.name as created_by']);
+            ->orderByRaw("s.status = 'partial' DESC")->orderByRaw("s.status = 'draft' DESC")->orderByDesc('s.created_at')->limit(200)
+            ->get(['s.id', 's.status', 's.supplier_name', 's.number', 's.invoice_date', 's.total_amount', 's.original_name', 's.summary', 's.held_lines', 's.lines', 's.created_at', 's.applied_at', 'u.name as created_by']);
 
         return ['data' => $rows->map(fn ($r) => [
             'id' => $r->id,
@@ -51,6 +51,7 @@ final class SupplierInvoiceController extends Controller
             'fileName' => $r->original_name,
             'lineCount' => count(json_decode((string) $r->lines, true) ?: []),
             'summary' => $r->summary ? json_decode((string) $r->summary, true) : null,
+            'held' => $r->held_lines ? count(json_decode((string) $r->held_lines, true) ?: []) : 0,
             'createdAt' => Clock::iso($r->created_at),
             'appliedAt' => $r->applied_at ? Clock::iso($r->applied_at) : null,
             'createdBy' => $r->created_by,
@@ -180,7 +181,31 @@ final class SupplierInvoiceController extends Controller
             } elseif (isset($byName[mb_strtolower(self::cleanName($l['description']))])) {
                 $suggest = ['action' => 'existing', 'ingredientId' => $byName[mb_strtolower(self::cleanName($l['description']))], 'remembered' => false];
             }
+            // NUOVO (D46): categoria proposta per i prodotti nuovi
+            if (! $suggest || $suggest['action'] === 'new') {
+                $g = ($cg ??= new \App\Support\CategoryGuess($cid))->guess(self::cleanName($l['description']), (string) $inv->supplier_name);
+                $suggest = [...($suggest ?? ['action' => 'new', 'remembered' => false]), 'category' => $g['category'], 'categoryConfidence' => $g['confidence']];
+            }
             $out[] = [...$l, 'suggestedName' => self::cleanName($l['description']), 'suggestion' => $suggest];
+        }
+        // NUOVO (D46): fattura dell'importazione rapida con righe in sospeso → si mostrano solo quelle, con il motivo
+        $heldInfo = $inv->status === 'partial' ? (json_decode((string) $inv->held_lines, true) ?: []) : [];
+        if ($inv->status === 'partial') {
+            $byN = [];
+            foreach ($heldInfo as $h) {
+                $byN[$h['n']] = $h;
+            }
+            $out = array_values(array_filter(array_map(function ($x) use ($byN) {
+                if (! isset($byN[$x['n']])) {
+                    return null;
+                }
+                $x['heldReasons'] = $byN[$x['n']]['reasons'] ?? [];
+                if (($x['suggestion']['action'] ?? null) === 'new' && ! empty($byN[$x['n']]['category'])) {
+                    $x['suggestion']['category'] = $byN[$x['n']]['category'];
+                }
+
+                return $x;
+            }, $out)));
         }
 
         return [
@@ -200,7 +225,9 @@ final class SupplierInvoiceController extends Controller
                 'purchaseUnit' => $p->purchase_unit, 'packageContent' => Dec::of($p->package_content)->toFixed(), 'packageUnit' => $p->package_unit,
             ])->all(),
             'categories' => DB::table('ingredients')->where('company_id', $cid)->whereNotNull('category')->where('category', '<>', '')->distinct()->orderBy('category')->pluck('category')->all(),
-            'nextDraft' => DB::table('supplier_invoices')->where('company_id', $cid)->where('status', 'draft')->where('id', '<>', $id)->orderBy('created_at')->value('id'),
+            'standardCategories' => \App\Support\CategoryGuess::standard(),
+            'nextDraft' => DB::table('supplier_invoices')->where('company_id', $cid)->whereIn('status', ['draft', 'partial'])->where('id', '<>', $id)->orderByRaw("status = 'partial' DESC")->orderBy('created_at')->value('id'),
+            'totalLines' => count($lines),
         ];
     }
 
@@ -227,6 +254,18 @@ final class SupplierInvoiceController extends Controller
             ]))->max(2000),
         ]));
 
+        return $this->applyDecisions($ctx, $cid, $id, $body['lines'], 'full');
+    }
+
+    /**
+     * Registra le scelte delle righe. $phase:
+     *  - «full»: fattura in bozza, tutte le righe vanno decise (abbinamento manuale);
+     *  - «quick»: importazione rapida, decise le righe sicure; le $held restano in sospeso (stato «partial»);
+     *  - «held»: righe in sospeso di una fattura «partial», da decidere tutte.
+     */
+    private function applyDecisions($ctx, string $cid, string $id, array $decisionLines, string $phase, array $held = []): array
+    {
+        $body = ['lines' => $decisionLines];
         // NUOVO: prodotti già esistenti toccati dalla fattura, per gli avvisi di variazione
         $watchIds = array_values(array_filter(array_map(fn ($d) => $d['action'] === 'existing' ? ($d['ingredientId'] ?? null) : null, $body['lines'])));
         $names = array_values(array_filter(array_map(fn ($d) => $d['action'] === 'new' ? mb_strtolower(trim((string) ($d['name'] ?? ''))) : null, $body['lines'])));
@@ -236,16 +275,26 @@ final class SupplierInvoiceController extends Controller
         $watch = ChangeAlerts::watch($cid, 'ingredients', $watchIds);
         $head = DB::table('supplier_invoices')->where('id', $id)->where('company_id', $cid)->first(['number', 'invoice_date', 'supplier_name']);
 
-        $summary = DB::transaction(function () use ($ctx, $cid, $id, $body) {
+        $summary = DB::transaction(function () use ($ctx, $cid, $id, $body, $phase, $held) {
             $inv = DB::table('supplier_invoices')->where('id', $id)->where('company_id', $cid)->lockForUpdate()->first();
             if (! $inv) {
                 throw AppError::notFound('Fattura');
             }
-            if ($inv->status !== 'draft') {
+            $partial = $inv->status === 'partial';
+            if (! ($inv->status === 'draft' && $phase !== 'held') && ! ($partial && $phase !== 'quick')) {
                 throw AppError::conflict('already_applied', 'Questa fattura è già stata importata.');
             }
+            $heldBefore = $partial ? array_column(json_decode((string) $inv->held_lines, true) ?: [], 'n') : null;
+            $heldNow = array_column($held, 'n');
             $lines = [];
             foreach (json_decode((string) $inv->lines, true) ?: [] as $l) {
+                // fattura «partial»: restano da decidere solo le righe in sospeso
+                if ($heldBefore !== null && ! in_array($l['n'], $heldBefore, true)) {
+                    continue;
+                }
+                if ($phase === 'quick' && in_array($l['n'], $heldNow, true)) {
+                    continue;
+                }
                 $lines[$l['n']] = $l;
             }
             $decisions = [];
@@ -422,7 +471,21 @@ final class SupplierInvoiceController extends Controller
             }
             $summary = ['created' => $created, 'prices' => $prices, 'ignored' => $ignored, 'skipped' => count($skipped), 'skippedLines' => array_slice($skipped, 0, 20),
                 'withoutPrice' => array_values(array_filter($withoutPrice))];
-            DB::table('supplier_invoices')->where('id', $id)->update(['status' => 'applied', 'summary' => json_encode($summary, JSON_UNESCAPED_UNICODE), 'applied_by' => $ctx->userId(), 'applied_at' => Clock::now()]);
+            // NUOVO (D46): le righe in sospeso confermate dopo si sommano al riepilogo dell'importazione rapida
+            if ($partial && $inv->summary) {
+                $prev = json_decode((string) $inv->summary, true) ?: [];
+                foreach (['created', 'prices', 'ignored', 'skipped'] as $k) {
+                    $summary[$k] += (int) ($prev[$k] ?? 0);
+                }
+                $summary['skippedLines'] = array_slice([...($prev['skippedLines'] ?? []), ...$summary['skippedLines']], 0, 20);
+                $summary['withoutPrice'] = array_values(array_unique([...($prev['withoutPrice'] ?? []), ...$summary['withoutPrice']]));
+            }
+            $stillHeld = $phase === 'quick' && $held;
+            if ($stillHeld) {
+                $summary['held'] = count($held);
+            }
+            DB::table('supplier_invoices')->where('id', $id)->update(['status' => $stillHeld ? 'partial' : 'applied', 'summary' => json_encode($summary, JSON_UNESCAPED_UNICODE),
+                'held_lines' => $stillHeld ? json_encode(array_values($held), JSON_UNESCAPED_UNICODE) : null, 'applied_by' => $ctx->userId(), 'applied_at' => Clock::now()]);
             Audit::log($cid, $ctx->userId(), 'supplier_invoice', $id, 'applied', $summary);
             $summary['touched'] = array_values(array_unique($touched));
 
@@ -460,6 +523,239 @@ final class SupplierInvoiceController extends Controller
         $name = preg_replace('/\.p7m$/i', '', preg_replace('/[^A-Za-z0-9._-]/', '_', $inv->original_name) ?? 'fattura.xml') ?? 'fattura.xml';
 
         return response($inv->xml, 200, ['Content-Type' => 'application/xml; charset=utf-8', 'Content-Disposition' => 'attachment; filename="'.$name.'"']);
+    }
+
+    /* ------------------------------------------------------------------
+     * NUOVO (D46) — Importazione rapida: il sistema decide ogni riga, il ristoratore conferma una volta.
+     * Le righe dubbie (categoria incerta, prezzo che cambia oltre il 30%, peso del pezzo mancante, unità diversa
+     * dal prodotto) non vengono registrate: restano «in sospeso» nella fattura finché non le confermi.
+     * ------------------------------------------------------------------ */
+
+    private const QUICK_MAX = 200;
+
+    /** Anteprima: cosa farebbe l'importazione rapida sulle fatture in bozza indicate (nessuna scrittura). */
+    public function quickPlan(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, ...self::PERMS);
+        $cid = $ctx->companyId();
+        $body = $this->parseBody($req, S::object(['ids' => S::array(S::uuid())->max(self::QUICK_MAX)->default([])]));
+        $plans = $this->plans($cid, $body['ids']);
+        $tot = ['invoices' => count($plans), 'prices' => 0, 'new' => 0, 'ignored' => 0, 'free' => 0, 'held' => 0];
+        $held = [];
+        foreach ($plans as $p) {
+            foreach ($p['lines'] as $l) {
+                if ($l['held']) {
+                    $tot['held']++;
+                    $held[] = ['invoiceId' => $p['invoice']->id, 'supplier' => $p['invoice']->supplier_name, 'number' => $p['invoice']->number, 'n' => $l['n'],
+                        'description' => $l['description'], 'proposal' => $l['proposal'], 'category' => $l['category'], 'reasons' => $l['held']];
+
+                    continue;
+                }
+                $tot[$l['kind']]++;
+            }
+        }
+
+        return ['summary' => $tot, 'held' => $held, 'invoices' => array_map(fn ($p) => ['id' => $p['invoice']->id, 'supplier' => $p['invoice']->supplier_name, 'number' => $p['invoice']->number,
+            'date' => $p['invoice']->invoice_date, 'lines' => count($p['lines']), 'held' => count(array_filter($p['lines'], fn ($l) => $l['held']))], $plans)];
+    }
+
+    /** Applica l'importazione rapida: righe sicure registrate, righe dubbie in sospeso nella fattura. */
+    public function quickApply(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, ...self::PERMS);
+        $cid = $ctx->companyId();
+        $body = $this->parseBody($req, S::object(['ids' => S::array(S::uuid())->max(self::QUICK_MAX)->default([])]));
+        $out = ['invoices' => 0, 'created' => 0, 'prices' => 0, 'ignored' => 0, 'skipped' => 0, 'held' => 0, 'partial' => [], 'withoutPrice' => [], 'errors' => []];
+        $affected = [];
+        foreach ($this->plans($cid, $body['ids']) as $p) {
+            $decisions = [];
+            $held = [];
+            foreach ($p['lines'] as $l) {
+                if ($l['held']) {
+                    $held[] = ['n' => $l['n'], 'reasons' => $l['held'], 'category' => $l['category']];
+                } else {
+                    $decisions[] = $l['decision'];
+                }
+            }
+            try {
+                $r = $this->applyDecisions($ctx, $cid, $p['invoice']->id, $decisions, 'quick', $held);
+            } catch (AppError $e) {
+                // una fattura che non passa resta in bozza da abbinare a mano; le altre proseguono
+                $out['errors'][] = ['id' => $p['invoice']->id, 'supplier' => $p['invoice']->supplier_name, 'number' => $p['invoice']->number, 'message' => $e->getMessage()];
+
+                continue;
+            }
+            $out['invoices']++;
+            foreach (['created', 'prices', 'ignored', 'skipped'] as $k) {
+                $out[$k] += (int) $r[$k];
+            }
+            array_push($out['withoutPrice'], ...$r['withoutPrice']);
+            foreach ($r['affectedRecipes'] as $a) {
+                $affected[$a['id'] ?? json_encode($a)] = $a;
+            }
+            if ($held) {
+                $out['held'] += count($held);
+                $out['partial'][] = ['id' => $p['invoice']->id, 'supplier' => $p['invoice']->supplier_name, 'number' => $p['invoice']->number, 'held' => count($held)];
+            }
+        }
+        Audit::log($cid, $ctx->userId(), 'supplier_invoice', $body['ids'][0] ?? $cid, 'quick_import', ['invoices' => $out['invoices'], 'prices' => $out['prices'], 'held' => $out['held']]);
+
+        return [...$out, 'affectedRecipes' => array_values($affected)];
+    }
+
+    /** @return list<array{invoice: object, lines: list<array>}> piano riga per riga delle fatture in bozza */
+    private function plans(string $cid, array $ids): array
+    {
+        $ids = array_values(array_unique($ids));
+        if (! $ids) {
+            throw AppError::badRequest('nothing_to_import', 'Nessuna fattura da importare.');
+        }
+        $invoices = DB::table('supplier_invoices')->where('company_id', $cid)->whereIn('id', $ids)->where('status', 'draft')->orderBy('invoice_date')->orderBy('created_at')->get();
+        $ctx = $this->planContext($cid);
+        $out = [];
+        foreach ($invoices as $inv) {
+            $lines = json_decode((string) $inv->lines, true) ?: [];
+            $paidKeys = [];
+            foreach ($lines as $l) {
+                if (! self::isFree($l) && ! $l['skip']) {
+                    $paidKeys[self::key($l)] = true;
+                }
+            }
+            $planned = [];
+            foreach ($lines as $l) {
+                $planned[] = $this->planLine($ctx, $inv, $l, $paidKeys);
+            }
+            $out[] = ['invoice' => $inv, 'lines' => $planned];
+        }
+
+        return $out;
+    }
+
+    private function planContext(string $cid): array
+    {
+        $products = DB::table('ingredients')->where('company_id', $cid)->whereNull('archived_at')
+            ->get(['id', 'name', 'category', 'supplier', 'purchase_unit', 'package_content', 'package_unit', 'unit_weight_kg', 'density_kg_per_l', 'non_food']);
+        $byName = [];
+        $bySupplier = [];
+        foreach ($products as $p) {
+            $byName[mb_strtolower(trim($p->name))] ??= $p;
+            $st = array_values(array_unique(\App\Services\Imports\PriceList::stems((string) $p->name)));
+            sort($st);
+            if ($st) {
+                $bySupplier[\App\Services\Imports\PriceList::supplierKey((string) $p->supplier)][implode(' ', $st)] ??= $p;
+            }
+        }
+        $last = [];
+        foreach (DB::table('ingredient_prices as p')->where('p.company_id', $cid)
+            ->whereRaw('p.valid_from = (SELECT MAX(p2.valid_from) FROM ingredient_prices p2 WHERE p2.ingredient_id = p.ingredient_id)')
+            ->get(['p.ingredient_id', 'p.package_price', 'p.package_content', 'p.package_unit']) as $r) {
+            $last[$r->ingredient_id] = $r;
+        }
+
+        return ['cid' => $cid, 'products' => $products->keyBy('id'), 'byName' => $byName, 'bySupplier' => $bySupplier, 'last' => $last,
+            'maps' => [], 'cg' => new \App\Support\CategoryGuess($cid), 'nonFood' => \App\Support\NonFood::categoryMap($cid)];
+    }
+
+    /** Decisione automatica di una riga: ['decision' => riga per applyDecisions, 'held' => motivi (vuoto = sicura), …]. */
+    private function planLine(array &$c, object $inv, array $l, array $paidKeys): array
+    {
+        $vat = (string) $inv->supplier_vat;
+        $c['maps'][$vat] ??= DB::table('invoice_line_maps')->where('company_id', $c['cid'])->where('supplier_vat', $vat)->get()->keyBy('match_key');
+        $key = self::key($l);
+        $m = $c['maps'][$vat][$key] ?? null;
+        $name = self::cleanName($l['description']);
+        $out = ['n' => $l['n'], 'description' => $l['description'], 'held' => [], 'category' => null, 'kind' => 'ignored', 'proposal' => 'Ignora'];
+        $ignore = fn () => [...$out, 'decision' => ['n' => $l['n'], 'action' => 'ignore', 'remember' => false]];
+        $free = self::isFree($l);
+
+        // prodotto già noto: abbinamento ricordato per il fornitore, stesso nome o stesse parole dello stesso fornitore
+        $known = null;
+        if ($m && $m->action !== 'ignore' && $m->ingredient_id) {
+            $known = $c['products'][$m->ingredient_id] ?? null;
+        }
+        if (! $known && ! ($m && $m->action === 'ignore')) {
+            $known = $c['byName'][mb_strtolower($name)] ?? null;
+            if (! $known) {
+                $st = array_values(array_unique(\App\Services\Imports\PriceList::stems($l['description'])));
+                sort($st);
+                $known = $st ? ($c['bySupplier'][\App\Services\Imports\PriceList::supplierKey((string) $inv->supplier_name)][implode(' ', $st)] ?? null) : null;
+            }
+        }
+
+        if ($free) {
+            if ($known || isset($paidKeys[$key])) {
+                return [...$ignore(), 'kind' => 'free', 'proposal' => 'Omaggio: nessun prezzo'];
+            }
+        } elseif ($m && $m->action === 'ignore') {
+            return [...$ignore(), 'proposal' => 'Ignora (ricordato)'];
+        } elseif ($l['skip']) {
+            return $ignore();
+        }
+
+        // modalità: dall'abbinamento ricordato, altrimenti dalla riga (KG → al kg, LT → al litro, N/PZ/CT → confezione)
+        if ($m && $m->mode) {
+            [$mode, $content, $unit, $purchase] = [$m->mode, $m->package_content !== null ? Dec::of($m->package_content)->toFixed() : null, $m->package_unit, $m->purchase_unit];
+        } else {
+            [$mode, $content, $unit, $purchase] = [$l['mode'], $l['packageContent'], $l['packageUnit'], 'confezione'];
+        }
+        if ($mode === 'conf' && $known && (! $content || ! $unit)) {
+            // confezione senza contenuto scritto: quella del prodotto
+            [$content, $unit, $purchase] = [Dec::of($known->package_content)->toFixed(), $known->package_unit, $known->purchase_unit];
+        }
+        if ($mode === 'conf' && (! $content || ! $unit)) {
+            [$content, $unit] = ['1', 'pz'];
+        }
+        $dimLine = $mode === 'kg' ? 'mass' : ($mode === 'l' ? 'volume' : Units::dimensionOf((string) $unit));
+        $decision = ['n' => $l['n'], 'mode' => $mode, 'packageContent' => $mode === 'conf' ? $content : null, 'packageUnit' => $mode === 'conf' ? $unit : null,
+            'purchaseUnit' => $mode === 'conf' ? ($purchase && ! in_array($purchase, ['kg', 'litro'], true) ? $purchase : 'confezione') : null, 'pieceSize' => null, 'pieceUnit' => 'g', 'remember' => true];
+
+        if ($known) {
+            $out = [...$out, 'kind' => $free ? 'free' : 'prices', 'proposal' => $known->name, 'category' => $known->category];
+            if (Units::dimensionOf($known->package_unit) !== $dimLine) {
+                $out['held'][] = '«'.$known->name.'» è registrato '.self::dimLabel($known->package_unit).', la fattura no';
+            } elseif (! $free && ($p = $c['last'][$known->id] ?? null) && $l['netUnitPrice'] !== null) {
+                $old = self::perBase((string) $p->package_price, (string) $p->package_content, (string) $p->package_unit);
+                $new = self::perBase((string) $l['netUnitPrice'], $mode === 'conf' ? (string) $content : '1', $mode === 'kg' ? 'kg' : ($mode === 'l' ? 'l' : (string) $unit));
+                if ($old && $new && $old->gt(0)) {
+                    $pct = (float) $new->div($old)->minus(Dec::one())->times(100)->toFixed(1);
+                    if (abs($pct) > 30) {
+                        $out['held'][] = 'prezzo '.($pct > 0 ? '+' : '').number_format($pct, 0, ',', '.').'% rispetto all’ultimo';
+                    }
+                }
+            }
+
+            return [...$out, 'decision' => [...$decision, 'action' => 'existing', 'ingredientId' => $known->id]];
+        }
+
+        // prodotto nuovo, con la categoria proposta
+        $g = $c['cg']->guess($name, (string) $inv->supplier_name);
+        $out = [...$out, 'kind' => $free ? 'free' : 'new', 'category' => $g['category'], 'proposal' => 'Nuovo: '.$name];
+        if ($g['confidence'] !== 'high') {
+            $out['held'][] = $g['confidence'] === 'none' ? 'categoria non riconosciuta' : 'categoria incerta ('.$g['hint'].')';
+        }
+        $nonFood = \App\Support\NonFood::isCategory($c['cid'], $g['category'], $c['nonFood']);
+        if ($mode === 'conf' && $unit === 'pz' && ! $nonFood) {
+            $size = \App\Support\PackSize::fromName($l['description']);
+            $f = $size ? ['g' => [1, 'g'], 'kg' => [1000, 'g'], 'ml' => [1, 'ml'], 'cl' => [10, 'ml'], 'l' => [1000, 'ml']][$size['unit']] ?? null : null;
+            if ($f && (float) $size['qty'] > 0) {
+                $decision['pieceSize'] = Dec::of(str_replace(',', '.', (string) $size['qty']))->times($f[0])->toFixed();
+                $decision['pieceUnit'] = $f[1];
+            } else {
+                $out['held'][] = 'manca il peso del pezzo';
+            }
+        }
+
+        return [...$out, 'decision' => [...$decision, 'action' => 'new', 'name' => $name, 'category' => $g['category']]];
+    }
+
+    private static function perBase(string $price, string $content, string $unit): ?Dec
+    {
+        if ($content === '' || ! Dec::of($content)->gt(0) || ! Units::isMeasureUnit($unit)) {
+            return null;
+        }
+        $base = Units::toBase(Dec::of($content), $unit);
+
+        return $base->gt(0) ? Dec::of($price)->div($base) : null;
     }
 
     private function find(string $cid, string $id): object

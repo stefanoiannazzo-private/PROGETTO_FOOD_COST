@@ -33,7 +33,22 @@ interface Line {
   packageContent: string | null
   packageUnit: string | null
   suggestedName: string
-  suggestion: { action: 'new' | 'existing' | 'ignore'; free?: boolean; reason?: string; ingredientId?: string | null; mode?: Mode | null; packageContent?: string | null; packageUnit?: string | null; purchaseUnit?: string | null; remembered: boolean } | null
+  suggestion: {
+    action: 'new' | 'existing' | 'ignore'
+    free?: boolean
+    reason?: string
+    ingredientId?: string | null
+    mode?: Mode | null
+    packageContent?: string | null
+    packageUnit?: string | null
+    purchaseUnit?: string | null
+    remembered: boolean
+    /** NUOVO (D46): categoria proposta per i prodotti nuovi */
+    category?: string
+    categoryConfidence?: 'high' | 'medium' | 'none'
+  } | null
+  /** NUOVO (D46): perché l'importazione rapida ha fermato la riga */
+  heldReasons?: string[]
 }
 
 interface Product {
@@ -49,7 +64,7 @@ interface Product {
 
 interface Invoice {
   id: string
-  status: 'draft' | 'applied'
+  status: 'draft' | 'applied' | 'partial'
   supplier: string
   supplierVat: string
   docType: string | null
@@ -61,7 +76,9 @@ interface Invoice {
   lines: Line[]
   products: Product[]
   categories: string[]
+  standardCategories?: string[]
   nextDraft: string | null
+  totalLines?: number
 }
 
 interface Summary {
@@ -113,7 +130,7 @@ function initialChoice(l: Line): Choice {
     action: s ? s.action : 'new',
     ingredientId: s?.ingredientId ?? '',
     name: l.suggestedName,
-    category: '',
+    category: s?.category && s.category !== 'Da classificare' ? s.category : '',
     mode: (s?.mode as Mode | undefined) ?? l.mode,
     packageContent: s?.mode ? (s.packageContent ?? null) : l.packageContent,
     packageUnit: (s?.mode ? s.packageUnit : l.packageUnit) ?? 'g',
@@ -169,7 +186,8 @@ export default function SupplierInvoicePage() {
   if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />
   if (!q.data) return <Skeleton rows={8} />
   const inv = q.data
-  const draft = inv.status === 'draft' && !done
+  const draft = (inv.status === 'draft' || inv.status === 'partial') && !done
+  const partial = inv.status === 'partial' && !done
   const set = (n: number, patch: Partial<Choice>) => setChoices((c) => ({ ...c, [n]: { ...c[n]!, ...patch } }))
   const counts = Object.values(choices).reduce((a, c) => ({ ...a, [c.action]: (a[c.action] ?? 0) + 1 }), {} as Record<string, number>)
 
@@ -236,7 +254,18 @@ export default function SupplierInvoicePage() {
         }
       />
 
-      {summary ? (
+      {partial ? (
+        <div className="alert warn" style={{ marginBottom: 16 }}>
+          <Icon name="alert" />
+          <div>
+            <strong>
+              {inv.lines.length === 1 ? '1 riga fermata' : `${inv.lines.length} righe fermate`} dall’importazione rapida
+            </strong>{' '}
+            (le altre {Math.max(0, (inv.totalLines ?? inv.lines.length) - inv.lines.length)} sono già registrate). Controllale e conferma: finché non lo fai, queste righe non vengono salvate.
+          </div>
+        </div>
+      ) : null}
+      {summary && !partial ? (
         <div className="card" style={{ marginBottom: 16 }}>
           <div className="card-body stack">
             <div className="alert ok">
@@ -304,6 +333,11 @@ export default function SupplierInvoicePage() {
                   {l.suggestion?.free ? <span className="badge warn">Omaggio</span> : l.suggestion?.remembered ? <span className="badge ok">Riconosciuta</span> : null}
                 </div>
                 {draft && l.suggestion?.free && l.suggestion.reason ? <div className="small muted">{l.suggestion.reason}</div> : null}
+                {draft && l.heldReasons?.length ? (
+                  <div className="small" style={{ color: 'var(--warn)' }}>
+                    Fermata perché: {l.heldReasons.join(' · ')}
+                  </div>
+                ) : null}
 
                 {draft ? (
                   <>
@@ -447,7 +481,7 @@ export default function SupplierInvoicePage() {
       </div>
 
       <datalist id="inv-categories">
-        {inv.categories.map((c) => (
+        {[...new Set([...inv.categories, ...(inv.standardCategories ?? [])])].map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
@@ -460,9 +494,11 @@ export default function SupplierInvoicePage() {
               {counts.new ?? 0} nuovi · {counts.existing ?? 0} esistenti · {counts.ignore ?? 0} ignorate
             </span>
             <div className="row wrap">
-              <button className="btn ghost" onClick={() => setDiscard(true)} disabled={busy}>
-                Scarta fattura
-              </button>
+              {!partial ? (
+                <button className="btn ghost" onClick={() => setDiscard(true)} disabled={busy}>
+                  Scarta fattura
+                </button>
+              ) : null}
               <button className="btn primary" onClick={() => void confirm()} disabled={busy}>
                 {busy ? <span className="spinner" /> : <Icon name="check" />} Importa prezzi
               </button>
