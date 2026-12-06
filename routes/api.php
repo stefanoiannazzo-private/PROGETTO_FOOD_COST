@@ -228,6 +228,14 @@ Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index']);
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'upload']);
 Route::post('/supplier-invoices/quick/plan', [SupplierInvoiceController::class, 'quickPlan']); // NUOVO (D46)
 Route::post('/supplier-invoices/quick/apply', [SupplierInvoiceController::class, 'quickApply']);
+// NUOVO (D47): ricezione automatica dai provider di fatturazione elettronica (prima di /{id})
+Route::get('/supplier-invoices/connections', [\App\Http\Controllers\Api\EInvoiceController::class, 'index']);
+Route::post('/supplier-invoices/connections/fic/authorize', [\App\Http\Controllers\Api\EInvoiceController::class, 'ficAuthorize']);
+Route::put('/supplier-invoices/connections/fic/company', [\App\Http\Controllers\Api\EInvoiceController::class, 'ficCompany']);
+Route::put('/supplier-invoices/connections/{provider}', [\App\Http\Controllers\Api\EInvoiceController::class, 'save']);
+Route::post('/supplier-invoices/connections/{provider}/sync', [\App\Http\Controllers\Api\EInvoiceController::class, 'sync']);
+Route::delete('/supplier-invoices/connections/{provider}', [\App\Http\Controllers\Api\EInvoiceController::class, 'destroy']);
+Route::get('/public/einvoice/fic/callback', [\App\Http\Controllers\Api\EInvoiceController::class, 'ficCallback']);
 Route::get('/supplier-invoices/{id}', [SupplierInvoiceController::class, 'show']);
 Route::get('/supplier-invoices/{id}/file', [SupplierInvoiceController::class, 'file']);
 Route::post('/supplier-invoices/{id}/confirm', [SupplierInvoiceController::class, 'confirm']);

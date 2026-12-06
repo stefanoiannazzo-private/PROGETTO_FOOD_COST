@@ -39,7 +39,7 @@ final class SupplierInvoiceController extends Controller
         $rows = DB::table('supplier_invoices as s')->leftJoin('users as u', 'u.id', '=', 's.created_by')
             ->where('s.company_id', $ctx->companyId())
             ->orderByRaw("s.status = 'partial' DESC")->orderByRaw("s.status = 'draft' DESC")->orderByDesc('s.created_at')->limit(200)
-            ->get(['s.id', 's.status', 's.supplier_name', 's.number', 's.invoice_date', 's.total_amount', 's.original_name', 's.summary', 's.held_lines', 's.lines', 's.created_at', 's.applied_at', 'u.name as created_by']);
+            ->get(['s.id', 's.status', 's.supplier_name', 's.number', 's.invoice_date', 's.total_amount', 's.original_name', 's.source', 's.summary', 's.held_lines', 's.lines', 's.created_at', 's.applied_at', 'u.name as created_by']);
 
         return ['data' => $rows->map(fn ($r) => [
             'id' => $r->id,
@@ -49,6 +49,7 @@ final class SupplierInvoiceController extends Controller
             'date' => $r->invoice_date,
             'total' => $r->total_amount,
             'fileName' => $r->original_name,
+            'source' => $r->source, // NUOVO (D47): provider da cui è arrivata (null = caricata a mano)
             'lineCount' => count(json_decode((string) $r->lines, true) ?: []),
             'summary' => $r->summary ? json_decode((string) $r->summary, true) : null,
             'held' => $r->held_lines ? count(json_decode((string) $r->held_lines, true) ?: []) : 0,
@@ -83,53 +84,10 @@ final class SupplierInvoiceController extends Controller
 
                 continue;
             }
-            foreach (FatturaPA::extract((string) file_get_contents($file->getRealPath()), $name) as $doc) {
-                if (isset($doc['error'])) {
-                    $errors[] = ['file' => $doc['name'], 'message' => $doc['error']];
-
-                    continue;
-                }
-                try {
-                    $invoices = FatturaPA::parse($doc['xml']);
-                } catch (AppError $e) {
-                    $errors[] = ['file' => $doc['name'], 'message' => $e->getMessage()];
-
-                    continue;
-                }
-                foreach ($invoices as $inv) {
-                    $dup = DB::table('supplier_invoices')->where('company_id', $cid)->where('supplier_vat', $inv['supplierVat'])
-                        ->where('number', $inv['number'])->where('invoice_date', $inv['date'])->first(['id', 'status']);
-                    if ($dup && $dup->status === 'applied') {
-                        $duplicates[] = ['file' => $doc['name'], 'supplier' => $inv['supplierName'], 'number' => $inv['number'], 'date' => $inv['date'], 'id' => $dup->id];
-
-                        continue;
-                    }
-                    if ($dup) {
-                        $created[] = $dup->id; // bozza già presente: la riprendiamo
-
-                        continue;
-                    }
-                    $id = (string) Str::uuid();
-                    DB::table('supplier_invoices')->insert([
-                        'id' => $id,
-                        'company_id' => $cid,
-                        'status' => 'draft',
-                        'supplier_name' => $inv['supplierName'],
-                        'supplier_vat' => $inv['supplierVat'],
-                        'doc_type' => $inv['docType'],
-                        'number' => $inv['number'],
-                        'invoice_date' => $inv['date'],
-                        'total_amount' => $inv['total'],
-                        'original_name' => $doc['name'],
-                        'sha256' => hash('sha256', $doc['xml']),
-                        'xml' => $doc['xml'],
-                        'lines' => json_encode($inv['lines'], JSON_UNESCAPED_UNICODE),
-                        'created_by' => $ctx->userId(),
-                        'created_at' => Clock::now(),
-                    ]);
-                    $created[] = $id;
-                }
-            }
+            $r = \App\Services\Invoices\Ingest::file($cid, $ctx->userId(), $name, (string) file_get_contents($file->getRealPath()));
+            array_push($created, ...$r['created']);
+            array_push($duplicates, ...$r['duplicates']);
+            array_push($errors, ...$r['errors']);
         }
         if ($created !== []) {
             Audit::log($cid, $ctx->userId(), 'supplier_invoice', $created[0], 'uploaded', ['count' => count($created)]);

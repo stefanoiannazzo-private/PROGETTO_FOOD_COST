@@ -38,4 +38,13 @@ return [
     'reminder_day' => (int) env('REMINDER_DAY', 10),
     'reminder_times' => (int) env('REMINDER_TIMES', 4),
     'reminder_timezone' => env('REMINDER_TIMEZONE', 'Europe/Rome'),
+    // NUOVO (D47): ricezione automatica delle fatture dai provider di fatturazione elettronica
+    'einvoice' => [
+        'sync_minutes' => (int) env('EINVOICE_SYNC_MINUTES', 60),
+        'namirial_url' => (string) env('NAMIRIAL_PASSIVE_URL', 'https://fppa.solutiondocondemand.com/FatturaPassivaPA.svc'),
+        'aruba_demo' => (bool) env('ARUBA_EINVOICE_DEMO', false),
+        // app registrata su developers.fattureincloud.it (redirect: <APP_URL>/api/public/einvoice/fic/callback)
+        'fic_client_id' => (string) env('FIC_CLIENT_ID', ''),
+        'fic_client_secret' => (string) env('FIC_CLIENT_SECRET', ''),
+    ],
 ];

@@ -12,6 +12,7 @@ import { PageHead } from '@/components/AppShell'
 import { Empty, errorMessage, Icon, Skeleton } from '@/components/ui'
 import { useQuickAction } from '@/lib/quick'
 import { QuickInvoiceImport } from '@/components/QuickInvoiceImport'
+import { InvoiceProviders } from '@/components/InvoiceProviders'
 
 interface ImportRow {
   id: string
@@ -38,9 +39,13 @@ interface InvoiceRow {
   summary: { created: number; prices: number; ignored: number; skipped: number } | null
   /** NUOVO (D46): righe in sospeso dell'importazione rapida */
   held: number
+  /** NUOVO (D47): provider da cui è arrivata in automatico */
+  source: 'namirial' | 'aruba' | 'fic' | null
   createdAt: string
   createdBy: string | null
 }
+
+const SOURCE_LABEL = { namirial: 'Namirial', aruba: 'Aruba', fic: 'Fatture in Cloud' } as const
 
 interface InvoiceUpload {
   created: string[]
@@ -222,6 +227,8 @@ export default function ImportsPage() {
           </div>
         </div>
 
+        {canInvoices ? <InvoiceProviders /> : null}
+
         {quickIds ? (
           <>
             <QuickInvoiceImport key={quickIds.join(',')} ids={quickIds} onClose={() => setQuickIds(null)} />
@@ -266,6 +273,12 @@ export default function ImportsPage() {
                     <td className="small">
                       n. {i.number}
                       {i.date ? ` del ${date(i.date)}` : ''}
+                      {i.source ? (
+                        <>
+                          {' '}
+                          <span className="badge info">da {SOURCE_LABEL[i.source]}</span>
+                        </>
+                      ) : null}
                     </td>
                     <td>
                       {i.status === 'draft' ? (

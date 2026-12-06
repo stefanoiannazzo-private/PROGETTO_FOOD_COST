@@ -127,6 +127,8 @@ final class Jobs
             }
         } elseif ($type === 'imports.cleanup') {
             self::cleanupImports();
+        } elseif ($type === 'einvoice.sync') {
+            \App\Services\EInvoices\Connections::sync((string) ($payload['connectionId'] ?? '')); // NUOVO (D47)
         }
     }
 

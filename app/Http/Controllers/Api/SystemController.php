@@ -32,6 +32,7 @@ final class SystemController extends Controller
         }
         @ignore_user_abort(true);
         Jobs::maybeScheduleCleanup();
+        \App\Services\EInvoices\Connections::enqueueDue(); // NUOVO (D47): fatture dai provider, una lettura l'ora
         $done = Jobs::runPending(null, 50);
         // sessioni e token scaduti
         DB::table('sessions')->where('expires_at', '<', now('UTC')->format('Y-m-d H:i:s.v'))->delete();
