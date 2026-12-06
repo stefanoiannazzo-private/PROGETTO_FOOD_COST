@@ -73,7 +73,7 @@ final class EInvoiceController extends Controller
             'status' => 'active', 'credentials' => Connections::encrypt($cred), 'state' => Connections::encrypt($state),
             'label' => mb_substr($label, 0, 160), 'sync_from' => $syncFrom, 'last_error' => null,
         ] + ($existing && $syncFrom < $existing->sync_from ? ['last_ok_at' => null] : []), ! $sameAccount);
-        Jobs::enqueue('einvoice.sync', ['connectionId' => $id], "einvoice:{$id}:first:".time());
+        // la prima lettura parte dall'interfaccia subito dopo (altrimenti la fa il cron entro un'ora)
 
         return ['connection' => Connections::view(DB::table('einvoice_connections')->where('id', $id)->first(), $provider)];
     }
@@ -130,7 +130,7 @@ final class EInvoiceController extends Controller
             'sync_from' => $oauth['syncFrom'], 'last_error' => null, 'created_by' => $oauth['user'], 'updated_at' => Clock::now(),
         ]);
         Audit::log($c->company_id, $oauth['user'], 'einvoice_connection', $id, 'connected', ['provider' => 'fic']);
-        Jobs::enqueue('einvoice.sync', ['connectionId' => $id], "einvoice:{$id}:first:".time());
+        // la prima lettura parte dall'interfaccia subito dopo (altrimenti la fa il cron entro un'ora)
 
         return $back('ok');
     }

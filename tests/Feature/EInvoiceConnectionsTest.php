@@ -82,8 +82,9 @@ class EInvoiceConnectionsTest extends TestCase
         // la password viaggia in base64 nel corpo SOAP
         Http::assertSent(fn ($r) => str_contains($r->body(), '<w:Password>'.base64_encode('segreta1').'</w:Password>') && str_contains($r->body(), 'T04ZHR3'));
 
-        // la prima lettura è accodata: la eseguiamo
-        \App\Services\Jobs::runPending(null, 10);
+        // la prima lettura parte subito dall'interfaccia
+        $first = $this->ok($this->a->post('/api/supplier-invoices/connections/namirial/sync'));
+        $this->assertSame(2, $first['result']['created']);
         $list = $this->ok($this->a->get('/api/supplier-invoices'))['data'];
         $this->assertCount(2, $list);
         $this->assertSame(['namirial', 'namirial'], array_column($list, 'source'));
@@ -133,7 +134,7 @@ class EInvoiceConnectionsTest extends TestCase
         $this->assertSame(422, $this->a->put('/api/supplier-invoices/connections/aruba', ['username' => 'u', 'password' => 'p', 'vat' => '123'])->status);
         $this->ok($this->a->put('/api/supplier-invoices/connections/aruba', ['username' => 'utente', 'password' => 'pw', 'vat' => 'IT 01234567890']));
         Http::assertSent(fn ($r) => str_contains($r->url(), 'vatcodeReceiver=01234567890') && $r->hasHeader('Authorization', 'Bearer tok'));
-        \App\Services\Jobs::runPending(null, 10);
+        $this->ok($this->a->post('/api/supplier-invoices/connections/aruba/sync'));
         $this->assertSame(1, $signins); // il token della prova viene riusato
         $inv = DB::table('supplier_invoices')->where('company_id', $this->company)->first();
         $this->assertSame(['ARU-1', 'aruba'], [$inv->number, $inv->source]);
@@ -180,7 +181,7 @@ class EInvoiceConnectionsTest extends TestCase
         $fic = array_values(array_filter($view, fn ($v) => $v['provider'] === 'fic'))[0];
         $this->assertSame(['active', 'Trattoria SRL'], [$fic['status'], $fic['account']]);
 
-        \App\Services\Jobs::runPending(null, 10);
+        $this->ok($this->a->post('/api/supplier-invoices/connections/fic/sync'));
         $inv = DB::table('supplier_invoices')->where('company_id', $this->company)->get();
         $this->assertCount(1, $inv); // il documento non elettronico è saltato
         $this->assertSame(['FIC-5', 'fic'], [$inv[0]->number, $inv[0]->source]);

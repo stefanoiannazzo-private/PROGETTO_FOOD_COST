@@ -34,7 +34,7 @@ const NOTES: Record<ProviderKey, string> = {
 }
 
 const RESULT: Record<string, { kind: 'ok' | 'err'; text: string }> = {
-  ok: { kind: 'ok', text: 'Fatture in Cloud collegato: la prima lettura parte tra pochi minuti.' },
+  ok: { kind: 'ok', text: 'Fatture in Cloud collegato: scarico le fatture…' },
   annullato: { kind: 'err', text: 'Autorizzazione annullata su Fatture in Cloud.' },
   scaduto: { kind: 'err', text: 'Il collegamento è scaduto: premi di nuovo «Collega».' },
   errore: { kind: 'err', text: 'Fatture in Cloud non ha confermato l’autorizzazione: riprova.' },
@@ -55,8 +55,17 @@ export function InvoiceProviders() {
     if (r) {
       toast(r.text, r.kind)
       window.history.replaceState(null, '', window.location.pathname)
+      if (p.get('esito') === 'ok')
+        api
+          .post<{ result: { created: number; error: string | null } }>('/supplier-invoices/connections/fic/sync')
+          .then((x) => toast(x.result.error ?? (x.result.created ? `${x.result.created} fatture nuove da Fatture in Cloud` : 'Nessuna fattura nuova da Fatture in Cloud'), x.result.error ? 'err' : 'ok'))
+          .catch(() => {})
+          .finally(() => {
+            qc.invalidateQueries({ queryKey: ['einvoice-connections'] })
+            qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
+          })
     }
-  }, [toast])
+  }, [toast, qc])
 
   if (!q.data) return null
   const refresh = () => {
@@ -91,9 +100,14 @@ function ProviderRow({ c, canManage, open, setOpen, onChange }: { c: Connection;
   const syncNow = async () => {
     setBusy(true)
     try {
-      const r = await api.post<{ result: { created: number; error: string | null } }>(`/supplier-invoices/connections/${c.provider}/sync`)
+      const r = await api.post<{ result: { created: number; duplicates: number; more: boolean; error: string | null } }>(`/supplier-invoices/connections/${c.provider}/sync`)
       if (r.result.error) toast(r.result.error, 'err')
-      else toast(r.result.created ? `${r.result.created === 1 ? '1 fattura nuova' : `${r.result.created} fatture nuove`} da ${c.label}` : 'Nessuna fattura nuova')
+      else {
+        const n = r.result.created
+        const head = n ? `${n === 1 ? '1 fattura nuova' : `${n} fatture nuove`} da ${c.label}` : `Nessuna fattura nuova da ${c.label}`
+        const dup = r.result.duplicates ? ` · ${r.result.duplicates} già importate` : ''
+        toast(head + dup + (r.result.more ? ' · le altre arrivano nei prossimi minuti' : ''))
+      }
       onChange()
     } catch (e) {
       toast(errorMessage(e), 'err')
@@ -140,8 +154,8 @@ function ProviderRow({ c, canManage, open, setOpen, onChange }: { c: Connection;
         </div>
         {badge}
         {c.connected ? (
-          <button className="btn sm" onClick={syncNow} disabled={busy} aria-label="Leggi ora" title="Leggi ora">
-            <Icon name="refresh" />
+          <button className="btn sm" onClick={syncNow} disabled={busy} title="Scarica adesso le fatture nuove">
+            <Icon name="refresh" /> {busy ? 'Sincronizzo…' : 'Sincronizza ora'}
           </button>
         ) : null}
         {canManage && c.available && !open ? (
@@ -171,7 +185,7 @@ function ProviderRow({ c, canManage, open, setOpen, onChange }: { c: Connection;
           ) : (
             <CredentialsForm
               c={c}
-              onDone={() => { setOpen(false); onChange() }}
+              onDone={() => { setOpen(false); syncNow() }}
               onCancel={() => setOpen(false)}
               extra={
                 c.connected ? (
@@ -212,7 +226,7 @@ function CredentialsForm({ c, onDone, onCancel, extra }: { c: Connection; onDone
         ? { customerCode: v.customerCode, password: v.password, officeCode: v.officeCode, syncFrom: v.syncFrom }
         : { username: v.username, password: v.password, vat: v.vat, syncFrom: v.syncFrom }
       await api.put(`/supplier-invoices/connections/${c.provider}`, body)
-      toast(`${c.label} collegato: la prima lettura parte tra pochi minuti.`)
+      toast(`${c.label} collegato: scarico le fatture…`)
       onDone()
     } catch (err) {
       setError(errorMessage(err))
