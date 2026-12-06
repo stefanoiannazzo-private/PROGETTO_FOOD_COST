@@ -55,6 +55,8 @@ interface Detail extends Omit<IngredientFormValue, 'code' | 'mode'> {
 export default function IngredientDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  // NUOVO: «Torna alla lista» riporta all'elenco con filtri e pagina (o alla ricetta da cui si era aperto il prodotto)
+  const [back] = useState(() => backTarget(`/ingredienti/${id}`, '/ingredienti'))
   const can = useCan()
   const qc = useQueryClient()
   const toast = useToast()
@@ -206,7 +208,11 @@ export default function IngredientDetailPage() {
           </span>
         }
         actions={
-          editable ? (
+          <>
+            <button className="btn" onClick={() => router.push(back)}>
+              ← {back.startsWith('/ingredienti') ? 'Torna alla lista' : 'Indietro'}
+            </button>
+            {editable ? (
             <>
               {d.archived ? (
                 <button className="btn" onClick={() => api.post(`/ingredients/${id}/restore`).then(() => q.refetch())}>
@@ -223,7 +229,8 @@ export default function IngredientDetailPage() {
                 </button>
               ) : null}
             </>
-          ) : null
+            ) : null}
+          </>
         }
       />
       <div className="stack loose">
