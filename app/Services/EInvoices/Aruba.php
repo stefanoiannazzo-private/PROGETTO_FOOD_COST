@@ -49,11 +49,30 @@ final class Aruba implements Provider
                 'startDate' => $since->setTime(0, 0)->format('Y-m-d\TH:i:s.vP'),
                 'endDate' => (new \DateTimeImmutable)->format('Y-m-d\TH:i:s.vP'),
             ];
-            if (($cred['vat'] ?? '') !== '') {
+            // filtro sul destinatario (obbligatorio per i Premium con più aziende); se Aruba lo rifiuta per le
+            // deleghe (account con una sola azienda o Base delegato) si riprova senza e lo si ricorda
+            $withVat = ($cred['vat'] ?? '') !== '' && empty($state['noReceiverFilter']);
+            if ($withVat) {
                 $q['countryReceiver'] = 'IT';
                 $q['vatcodeReceiver'] = $cred['vat'];
             }
-            $data = $this->get($cred, $state, '/services/invoice/in/findByUsername', $q);
+            try {
+                $data = $this->get($cred, $state, '/services/invoice/in/findByUsername', $q);
+            } catch (ProviderError $e) {
+                if (! $withVat || ! preg_match('/deleg/i', $e->getMessage())) {
+                    throw $e;
+                }
+                unset($q['countryReceiver'], $q['vatcodeReceiver']);
+                try {
+                    $data = $this->get($cred, $state, '/services/invoice/in/findByUsername', $q);
+                } catch (ProviderError $e2) {
+                    if (preg_match('/deleg/i', $e2->getMessage())) {
+                        throw new ProviderError('Aruba: questo utente non ha le API attive per la partita IVA indicata. Le API sono per gli account Premium, o per gli account Base con delega a un Premium: controlla piano e deleghe nel pannello Aruba (o chiedi all’assistenza Aruba di attivarle).', auth: true);
+                    }
+                    throw $e2;
+                }
+                $state['noReceiverFilter'] = true;
+            }
             foreach ($data['content'] ?? [] as $c) {
                 $name = (string) ($c['filename'] ?? '');
                 if ($name === '') {

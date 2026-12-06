@@ -200,4 +200,23 @@ class EInvoiceConnectionsTest extends TestCase
         $this->ok($this->client()->get('/api/cron?k=k1'));
         $this->assertSame(0, DB::table('jobs')->where('type', 'einvoice.sync')->where('status', 'queued')->count());
     }
+
+    public function test_aruba_errore_deleghe_riprova_senza_filtro(): void
+    {
+        Http::fake(function (HttpRequest $r) {
+            if (str_contains($r->url(), '/auth/signin')) {
+                return Http::response(['access_token' => 'tok', 'refresh_token' => 'ref', 'expires_in' => 1800]);
+            }
+            if (str_contains($r->url(), 'findByUsername')) {
+                return str_contains($r->url(), 'vatcodeReceiver')
+                    ? Http::response(['errorCode' => '0093', 'errorDescription' => 'Errore deleghe utente'])
+                    : Http::response(['errorCode' => '', 'content' => [], 'last' => true, 'totalPages' => 1]);
+            }
+
+            return Http::response([], 404);
+        });
+        $this->ok($this->a->put('/api/supplier-invoices/connections/aruba', ['username' => 'utente', 'password' => 'pw', 'vat' => '01234567890']));
+        $state = \App\Services\EInvoices\Connections::decrypt(DB::table('einvoice_connections')->value('state'));
+        $this->assertTrue($state['noReceiverFilter']);
+    }
 }
