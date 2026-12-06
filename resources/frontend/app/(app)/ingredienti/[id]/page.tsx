@@ -1,4 +1,5 @@
 'use client'
+import { type ReviewNote } from '@/components/ReviewBadge'
 
 import Link from 'next/link'
 import { backTarget, savedMessage } from '@/lib/nav-history'
@@ -50,6 +51,8 @@ interface Detail extends Omit<IngredientFormValue, 'code' | 'mode'> {
   usedIn: Array<{ id: string; code: string; title: string; status: string }>
   updatedAt: string
   changes?: Change[]
+  /** NUOVO (D48) */
+  review?: ReviewNote[] | null
 }
 
 export default function IngredientDetailPage() {
@@ -234,6 +237,28 @@ export default function IngredientDetailPage() {
         }
       />
       <div className="stack loose">
+        {d.review?.length ? (
+          <div className="alert warn">
+            <Icon name="alert" />
+            <div className="grow">
+              <strong>Da completare</strong> (registrato in automatico da una fattura):
+              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                {d.review.map((n) => (
+                  <li key={n.code}>
+                    {n.text}
+                    {n.source ? <span className="faint"> · {n.source}</span> : null}
+                  </li>
+                ))}
+              </ul>
+              <span className="small faint">Correggi e salva la scheda, oppure conferma che va bene così: l’avviso sparisce.</span>
+            </div>
+            {editable ? (
+              <button className="btn sm" onClick={() => api.post(`/ingredients/${id}/reviewed`).then(() => q.refetch())}>
+                <Icon name="check" /> Va bene così
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <ChangesNotice key={id} type="ingredient" id={id} changes={d.changes} />
         <AffectedNotice recipes={affected} />
         {d.priceVisible ? <PricesCard d={d} editable={editable} onAffected={setAffected} /> : null}

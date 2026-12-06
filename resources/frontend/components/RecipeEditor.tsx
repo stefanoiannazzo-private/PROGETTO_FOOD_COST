@@ -1,4 +1,5 @@
 'use client'
+import { REVIEW_LABEL } from '@/components/ReviewBadge'
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { backTarget } from '@/lib/nav-history'
@@ -292,6 +293,7 @@ export function RecipeEditor({ recipeId, initial, lockVersion }: { recipeId: str
         supplier: string | null
         favorite: boolean
         lastPurchaseAt: string | null
+        review?: Array<{ code: string }> | null
         usageUnit: string
         packageUnit: string
         price: { unitPrice: string | null; baseUnit: string; status: string; packagePrice: string | null; priceContent: string | null; priceUnit: string | null } | null
@@ -306,6 +308,8 @@ export function RecipeEditor({ recipeId, initial, lockVersion }: { recipeId: str
         if (i.price?.packagePrice && i.price.status !== 'missing') bought += ` · ${euro(i.price.packagePrice, 2)} ${packLabel(i.price.priceContent, i.price.priceUnit)}`
         bits.push(bought)
       } else bits.push('mai acquistato')
+      // NUOVO (D48): prodotto registrato in automatico con dati da controllare
+      if (i.review?.length) bits.unshift(`da completare: ${i.review.map((n) => REVIEW_LABEL[n.code] ?? n.code).join(', ')}`)
       return {
         id: i.id,
         label: i.name,

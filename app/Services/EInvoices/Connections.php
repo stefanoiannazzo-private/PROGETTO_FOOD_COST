@@ -125,7 +125,8 @@ final class Connections
     public static function sync(string $connectionId): array
     {
         $c = DB::table('einvoice_connections')->where('id', $connectionId)->first();
-        $result = ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'more' => false, 'error' => null];
+        $result = ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'more' => false, 'error' => null, 'auto' => null];
+        $newIds = [];
         if (! $c || $c->status === 'pending' || $c->status === 'paused') {
             return $result;
         }
@@ -152,6 +153,7 @@ final class Connections
                     $r = Ingest::file($c->company_id, $c->created_by, $file['name'], $file['content'], $c->provider);
                     $invoiceId = $r['created'][0] ?? ($r['duplicates'][0]['id'] ?? null);
                     $result['created'] += count($r['created']);
+                    array_push($newIds, ...$r['created']);
                     $result['duplicates'] += count($r['duplicates']);
                     if ($r['created'] === [] && $r['duplicates'] === []) {
                         $note = mb_substr($r['errors'][0]['message'] ?? 'Nessuna fattura nel file.', 0, 250);
@@ -188,6 +190,14 @@ final class Connections
             $update += ['last_error' => $result['error']];
         }
         $update['state'] = self::encrypt($state);
+        // NUOVO (D48): le fatture arrivate dal provider vengono importate subito, senza conferme
+        if ($newIds) {
+            try {
+                $result['auto'] = \App\Http\Controllers\Api\SupplierInvoiceController::autoImport($c->company_id, $c->created_by, $newIds);
+            } catch (\Throwable $e) {
+                Log::error('einvoice auto import', ['connection' => $c->id, 'err' => $e->getMessage()]);
+            }
+        }
         DB::table('einvoice_connections')->where('id', $c->id)->update($update);
         if ($result['created'] > 0) {
             Audit::log($c->company_id, $c->created_by, 'supplier_invoice', $first, 'received', ['provider' => $c->provider, 'count' => $result['created']]);

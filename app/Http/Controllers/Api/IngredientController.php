@@ -105,6 +105,8 @@ final class IngredientController extends Controller
             'weight' => S::enum(['all', 'missing'])->default('all'),
             // NUOVO: solo i preferiti del locale (D39)
             'favorite' => S::enum(['all', '1'])->default('all'),
+            // NUOVO (D48): prodotti «Da completare» dopo l'importazione automatica delle fatture
+            'review' => S::enum(['all', '1'])->default('all'),
         ]));
         $cid = $ctx->companyId();
         $date = $q['date'] ?? Clock::today();
@@ -139,6 +141,9 @@ final class IngredientController extends Controller
         if ($q['favorite'] === '1') {
             $query->where('i.favorite', 1);
         }
+        if ($q['review'] === '1') {
+            $query->whereNotNull('i.review_notes');
+        }
         $nfMap = NonFood::categoryMap($cid);
         $sortCol = self::SORTS[$q['sort'] ?? 'name'] ?? self::SORTS['name'];
         $total = (clone $query)->count();
@@ -151,7 +156,7 @@ final class IngredientController extends Controller
         }
         $rows = $query->orderBy('i.id')
             ->limit($q['pageSize'])->offset(($q['page'] - 1) * $q['pageSize'])
-            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food', 'i.favorite',
+            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food', 'i.favorite', 'i.review_notes',
                 'p.package_price', 'p.package_content as price_content', 'p.package_unit as price_unit', 'p.valid_from']);
 
         return [
@@ -176,6 +181,7 @@ final class IngredientController extends Controller
                     'needsWeight' => ! $nonFood && $r->package_unit === 'pz' && $r->unit_weight_kg === null,
                     'favorite' => (bool) $r->favorite,
                     'lastPurchaseAt' => $r->valid_from, // NUOVO (D39): data dell'ultimo prezzo registrato
+                    'review' => $r->review_notes ? (json_decode((string) $r->review_notes, true) ?: null) : null, // NUOVO (D48)
                     'price' => $showCosts ? [
                         'priceContent' => $r->price_content,
                         'priceUnit' => $r->price_unit,
@@ -188,6 +194,7 @@ final class IngredientController extends Controller
                 ];
             })->all(),
             'meta' => ['page' => $q['page'], 'pageSize' => $q['pageSize'], 'total' => $rows->isEmpty() ? 0 : $total, 'date' => $date,
+                'toReview' => DB::table('ingredients')->where('company_id', $cid)->whereNull('archived_at')->whereNotNull('review_notes')->count(),
                 'missingWeight' => tap(DB::table('ingredients as i')->where('i.company_id', $cid)->whereNull('i.archived_at'), fn ($w) => NonFood::needsWeightWhere($w, $cid))->count()],
         ];
     }
@@ -344,6 +351,7 @@ final class IngredientController extends Controller
             'supplier' => $i->supplier,
             'favorite' => (bool) ($i->favorite ?? false),
             'notes' => $i->notes,
+            'review' => ($i->review_notes ?? null) ? (json_decode((string) $i->review_notes, true) ?: null) : null, // NUOVO (D48)
             'purchaseUnit' => $i->purchase_unit,
             'packageContent' => $i->package_content,
             'packageUnit' => $i->package_unit,
@@ -479,7 +487,8 @@ final class IngredientController extends Controller
                 $before[$k] = Audit::normalizeNum($cur->{$k});
             }
             $changes = Audit::diff($before, array_map([Audit::class, 'normalizeNum'], $next));
-            DB::table('ingredients')->where('id', $id)->update([...$next, 'updated_at' => Clock::now(), 'lock_version' => $cur->lock_version + 1]);
+            // NUOVO (D48): salvando la scheda il titolare ha controllato il prodotto: niente più «Da completare»
+            DB::table('ingredients')->where('id', $id)->update([...$next, 'review_notes' => null, 'updated_at' => Clock::now(), 'lock_version' => $cur->lock_version + 1]);
             $packChanged = ! Dec::of($cur->package_content)->eq(Dec::of($body['packageContent'])) || $cur->package_unit !== $body['packageUnit'];
             $dimChanged = self::dimension($cur->package_unit) !== self::dimension($body['packageUnit']);
             if ($dimChanged) {
@@ -598,6 +607,7 @@ final class IngredientController extends Controller
             );
         }
         $watch = ChangeAlerts::watch($cid, 'ingredients', [$id]);
+        self::clearReview([$id], ['price']); // NUOVO (D48): prezzo inserito a mano = verificato
         $priceId = (string) Str::uuid();
         DB::table('ingredient_prices')->insert([
             'id' => $priceId,
@@ -640,6 +650,29 @@ final class IngredientController extends Controller
     }
 
     /** NUOVO (D46) — modifica a blocchi: stessa categoria e/o fornitore per più prodotti (es. quelli «Da classificare»). */
+    /** NUOVO (D48): «Ho controllato» — toglie l'avviso «Da completare» senza modificare il prodotto. */
+    public function reviewed(Request $req, string $id): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage');
+        $id = $this->uuid($id);
+        if (! DB::table('ingredients')->where('id', $id)->where('company_id', $ctx->companyId())->exists()) {
+            throw AppError::notFound('Ingrediente');
+        }
+        self::clearReview([$id]);
+        Audit::log($ctx->companyId(), $ctx->userId(), 'ingredient', $id, 'reviewed');
+
+        return ['ok' => true];
+    }
+
+    /** NUOVO (D48): toglie i motivi «Da completare» indicati (tutti se $codes è null). */
+    public static function clearReview(array $ids, ?array $codes = null): void
+    {
+        foreach (DB::table('ingredients')->whereIn('id', $ids)->whereNotNull('review_notes')->get(['id', 'review_notes']) as $r) {
+            $left = $codes === null ? [] : array_values(array_filter(json_decode((string) $r->review_notes, true) ?: [], fn ($n) => ! in_array($n['code'] ?? '', $codes, true)));
+            DB::table('ingredients')->where('id', $r->id)->update(['review_notes' => $left ? json_encode($left, JSON_UNESCAPED_UNICODE) : null]);
+        }
+    }
+
     public function bulk(Request $req): array
     {
         $ctx = $this->requireCompany($req, 'ingredients.manage');
@@ -653,6 +686,9 @@ final class IngredientController extends Controller
         $set = array_filter(['category' => $b['category'] ?? null, 'supplier' => $b['supplier'] ?? null], fn ($v) => $v !== null && $v !== '');
         if ($ids) {
             DB::table('ingredients')->whereIn('id', $ids)->update([...$set, 'updated_at' => Clock::now(), 'lock_version' => DB::raw('lock_version + 1')]);
+            if (! empty($set['category'])) {
+                self::clearReview($ids, ['category']); // NUOVO (D48)
+            }
             Audit::log($cid, $ctx->userId(), 'ingredient', $ids[0], 'bulk_updated', [...$set, 'count' => count($ids)]);
         }
 

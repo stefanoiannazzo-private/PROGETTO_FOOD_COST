@@ -1,4 +1,5 @@
 'use client'
+import { ReviewBadge, type ReviewNote } from '@/components/ReviewBadge'
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -31,6 +32,8 @@ interface Row {
   needsWeight?: boolean
   favorite?: boolean
   nonFood?: boolean
+  /** NUOVO (D48): dati da completare dopo l'importazione automatica delle fatture */
+  review?: ReviewNote[] | null
   price: { status: 'ok' | 'zero' | 'missing'; packagePrice: string | null; validFrom: string | null; unitPrice: string | null; baseUnit: string } | null
 }
 
@@ -40,8 +43,10 @@ export default function IngredientsPage() {
   const query = useList<Row>('ingredients', '/ingredients', state)
   // NUOVO (D46): ?category=… (es. «Da classificare» dall'importazione rapida) e modifica a blocchi
   useEffect(() => {
-    const c = new URLSearchParams(window.location.search).get('category')
+    const sp = new URLSearchParams(window.location.search)
+    const c = sp.get('category')
     if (c) update({ filters: { category: c } })
+    if (sp.get('review') === '1') update({ filters: { review: '1' } }) // NUOVO (D48)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -98,7 +103,8 @@ export default function IngredientsPage() {
             {r.name}
           </Link>{' '}
           <ChangedBadge changed={changed.has(r.id)} type="ingredient" />
-          {r.needsWeight ? (
+          <ReviewBadge notes={r.review} />{' '}
+          {r.needsWeight && !r.review?.some((n) => n.code === 'weight') ? (
             <span className="badge warn" title="Contenuto in pezzi senza peso: nelle ricette si può usare solo a pezzi. Apri il prodotto e indica quanto pesa o contiene un pezzo.">
               manca il peso
             </span>
@@ -179,6 +185,18 @@ export default function IngredientsPage() {
           </button>
         </div>
       ) : null}
+      {/* NUOVO (D48): prodotti registrati dall'importazione automatica con qualche dato da controllare */}
+      {Number(query.data?.meta.toReview ?? 0) > 0 && state.filters.review !== '1' ? (
+        <div className="alert warn" style={{ marginBottom: 12 }}>
+          <Icon name="alert" />
+          <div className="grow">
+            <strong>{String(query.data?.meta.toReview)} {Number(query.data?.meta.toReview) === 1 ? 'prodotto' : 'prodotti'} da completare</strong> dalle fatture importate in automatico (categoria, peso del pezzo, prezzo o unità da controllare). Salvando la scheda del prodotto l’avviso sparisce.
+          </div>
+          <button className="btn sm" onClick={() => update({ filters: { ...state.filters, review: '1' } })}>
+            Mostrali
+          </button>
+        </div>
+      ) : null}
       {cats.data?.data.includes('Da classificare') && state.filters.category !== 'Da classificare' ? (
         <div className="alert warn" style={{ marginBottom: 12 }}>
           <Icon name="alert" />
@@ -218,6 +236,10 @@ export default function IngredientsPage() {
             <select className="input" value={state.filters.weight ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, weight: e.target.value } })} aria-label="Peso">
               <option value="all">Con e senza peso</option>
               <option value="missing">Manca il peso del pezzo</option>
+            </select>
+            <select className="input" value={state.filters.review ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, review: e.target.value } })} aria-label="Da completare">
+              <option value="all">Completi e da completare</option>
+              <option value="1">Da completare</option>
             </select>
             <select className="input" value={state.filters.favorite ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, favorite: e.target.value } })} aria-label="Preferiti">
               <option value="all">Preferiti e non</option>

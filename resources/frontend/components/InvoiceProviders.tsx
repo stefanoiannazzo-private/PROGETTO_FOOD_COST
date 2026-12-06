@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { dateTime } from '@/lib/num'
@@ -100,13 +101,15 @@ function ProviderRow({ c, canManage, open, setOpen, onChange }: { c: Connection;
   const syncNow = async () => {
     setBusy(true)
     try {
-      const r = await api.post<{ result: { created: number; duplicates: number; more: boolean; error: string | null } }>(`/supplier-invoices/connections/${c.provider}/sync`)
+      const r = await api.post<{ result: { created: number; duplicates: number; more: boolean; error: string | null; auto: AutoImportResult | null } }>(`/supplier-invoices/connections/${c.provider}/sync`)
       if (r.result.error) toast(r.result.error, 'err')
       else {
         const n = r.result.created
         const head = n ? `${n === 1 ? '1 fattura nuova' : `${n} fatture nuove`} da ${c.label}` : `Nessuna fattura nuova da ${c.label}`
         const dup = r.result.duplicates ? ` · ${r.result.duplicates} già importate` : ''
-        toast(head + dup + (r.result.more ? ' · le altre arrivano nei prossimi minuti' : ''))
+        const a = r.result.auto
+        const prod = a && a.invoices ? ` · ${a.products} prodotti caricati${a.flagged ? `, ${a.flagged} da completare` : ''}` : ''
+        toast(head + prod + dup + (r.result.more ? ' · le altre arrivano nei prossimi minuti' : ''))
       }
       onChange()
     } catch (e) {
@@ -333,6 +336,68 @@ function FicSettings({ c, onDone }: { c: Connection; onDone: () => void }) {
         <span className="small faint grow">Per cambiare account o rinnovare l’autorizzazione:</span>
         <FicConnect syncFrom={c.syncFrom ?? undefined} />
       </div>
+    </div>
+  )
+}
+
+/** NUOVO (D48) — esito dell'importazione automatica (caricamento a mano o dal provider). */
+export interface AutoImportResult {
+  invoices: number
+  products: number
+  created: number
+  prices: number
+  ignored: number
+  flagged: number
+  errors: Array<{ id: string; supplier: string; number: string; message: string }>
+}
+
+export function AutoImportSummary({ r }: { r: AutoImportResult }) {
+  return (
+    <div className="stack">
+      {r.invoices ? (
+        <>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <Icon name="check" />
+            <strong>{r.invoices === 1 ? '1 fattura importata' : `${r.invoices} fatture importate`}</strong>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+            <div className="alert" style={{ display: 'block', background: 'var(--surface-2, transparent)', border: '1px solid var(--border)' }}>
+              <div className="small faint">Prodotti caricati</div>
+              <div style={{ fontSize: 24, fontWeight: 600 }}>{r.products}</div>
+              <div className="small faint">
+                {r.created} nuovi · {r.prices} prezzi registrati
+              </div>
+            </div>
+            <div className={`alert ${r.flagged ? 'warn' : 'ok'}`} style={{ display: 'block' }}>
+              <div className="small">Con dati da completare</div>
+              <div style={{ fontSize: 24, fontWeight: 600 }}>{r.flagged}</div>
+              <div className="small">{r.flagged ? 'quando vuoi: non blocca nulla' : 'tutto completo'}</div>
+            </div>
+          </div>
+          {r.flagged ? (
+            <div className="row">
+              <Link className="btn sm" href="/ingredienti?review=1">
+                Vedi {r.flagged === 1 ? 'il prodotto' : `i ${r.flagged}`} da completare
+              </Link>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {r.errors.length ? (
+        <div className="alert err">
+          <div>
+            Rimaste in bozza (da abbinare a mano):{' '}
+            {r.errors.map((x) => (
+              <span key={x.id}>
+                <Link className="link" href={`/importazioni/fatture/${x.id}`}>
+                  {x.supplier} n. {x.number}
+                </Link>{' '}
+                ({x.message}){' '}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

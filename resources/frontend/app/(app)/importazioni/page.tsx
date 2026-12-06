@@ -12,7 +12,7 @@ import { PageHead } from '@/components/AppShell'
 import { Empty, errorMessage, Icon, Skeleton } from '@/components/ui'
 import { useQuickAction } from '@/lib/quick'
 import { QuickInvoiceImport } from '@/components/QuickInvoiceImport'
-import { InvoiceProviders } from '@/components/InvoiceProviders'
+import { InvoiceProviders, AutoImportSummary, type AutoImportResult } from '@/components/InvoiceProviders'
 
 interface ImportRow {
   id: string
@@ -48,6 +48,7 @@ interface InvoiceRow {
 const SOURCE_LABEL = { namirial: 'Namirial', aruba: 'Aruba', fic: 'Fatture in Cloud' } as const
 
 interface InvoiceUpload {
+  auto: AutoImportResult | null
   created: string[]
   duplicates: Array<{ file: string; supplier: string; number: string; date: string | null; id: string }>
   errors: Array<{ file: string; message: string }>
@@ -60,7 +61,7 @@ export default function ImportsPage() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['imports'], queryFn: () => api.get<{ data: ImportRow[] }>('/imports') })
   // NUOVO: ?tipo=fatture (scorciatoia dell'app installata) apre direttamente le fatture XML
-  const [type, setType] = useState<'ingredients' | 'employees' | 'invoices' | 'pricelist'>(() =>
+  const [type, setType] = useState<'ingredients' | 'employees' | 'invoices' | 'auto' | 'pricelist'>(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tipo') === 'fatture' ? 'invoices' : 'ingredients',
   )
   useQuickAction('fattura', () => setType('invoices'))
@@ -92,18 +93,20 @@ export default function ImportsPage() {
     }
   }
 
-  const uploadInvoices = async (files: File[]) => {
+  const uploadInvoices = async (files: File[], auto = false) => {
     setBusy(true)
     setError('')
     setInvResult(null)
     try {
       const fd = new FormData()
       files.forEach((f) => fd.append('files[]', f))
+      if (auto) fd.append('mode', 'auto')
       const r = await api.upload<InvoiceUpload>('/supplier-invoices', fd)
       qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
       setInvResult(r)
       // NUOVO (D46): si parte dall'importazione rapida; chi vuole abbina a mano dalla lista
-      if (r.created.length) setQuickIds(r.created)
+      if (r.auto) qc.invalidateQueries({ queryKey: ['ingredients'] })
+      else if (r.created.length) setQuickIds(r.created)
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -131,6 +134,9 @@ export default function ImportsPage() {
                 <input type="radio" name="t" checked={type === 'invoices'} disabled={!canInvoices} onChange={() => setType('invoices')} /> Fatture dei fornitori (XML)
               </label>
               <label className="checkbox" style={{ opacity: canInvoices ? 1 : 0.5 }}>
+                <input type="radio" name="t" checked={type === 'auto'} disabled={!canInvoices} onChange={() => setType('auto')} /> Fatture · importazione automatica
+              </label>
+              <label className="checkbox" style={{ opacity: canInvoices ? 1 : 0.5 }}>
                 <input type="radio" name="t" checked={type === 'pricelist'} disabled={!canInvoices} onChange={() => setType('pricelist')} /> Listino dei fornitori
               </label>
             </div>
@@ -146,11 +152,17 @@ export default function ImportsPage() {
                 </div>
               </div>
             ) : null}
-            {type === 'invoices' ? (
+            {type === 'invoices' || type === 'auto' ? (
               <>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Carica le fatture elettroniche che ricevi dai fornitori: i file <strong>.xml</strong> o <strong>.xml.p7m</strong>, anche più di uno insieme, oppure il <strong>.zip</strong> scaricato dal cassetto fiscale o dal tuo programma di fatturazione. Poi abbini ogni riga a un prodotto: i prezzi vengono registrati alla data della fattura, senza IVA.
-                </p>
+                {type === 'auto' ? (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Carica le fatture (<strong>.xml</strong>, <strong>.xml.p7m</strong> o <strong>.zip</strong>) e basta: prodotti e prezzi vengono <strong>registrati subito</strong>, senza conferme. I prodotti con un dato incerto (categoria, peso del pezzo, prezzo molto diverso, unità diversa) restano «Da completare» negli Ingredienti: li sistemi quando vuoi.
+                  </p>
+                ) : (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Carica le fatture elettroniche che ricevi dai fornitori: i file <strong>.xml</strong> o <strong>.xml.p7m</strong>, anche più di uno insieme, oppure il <strong>.zip</strong> scaricato dal cassetto fiscale o dal tuo programma di fatturazione. Poi abbini ogni riga a un prodotto: i prezzi vengono registrati alla data della fattura, senza IVA.
+                  </p>
+                )}
                 <div className="row wrap">
                   <input
                     ref={invRef}
@@ -160,7 +172,7 @@ export default function ImportsPage() {
                     hidden
                     onChange={(e) => {
                       const f = Array.from(e.target.files ?? [])
-                      if (f.length) void uploadInvoices(f)
+                      if (f.length) void uploadInvoices(f, type === 'auto')
                       e.target.value = ''
                     }}
                   />
@@ -170,7 +182,8 @@ export default function ImportsPage() {
                 </div>
                 {invResult ? (
                   <div className="stack">
-                    {invResult.created.length && !quickIds ? <div className="alert ok">{invResult.created.length === 1 ? '1 fattura pronta' : `${invResult.created.length} fatture pronte`} da abbinare: le trovi qui sotto.</div> : null}
+                    {invResult.auto ? <AutoImportSummary r={invResult.auto} /> : null}
+                    {invResult.created.length && !quickIds && !invResult.auto ? <div className="alert ok">{invResult.created.length === 1 ? '1 fattura pronta' : `${invResult.created.length} fatture pronte`} da abbinare: le trovi qui sotto.</div> : null}
                     {invResult.duplicates.length ? (
                       <div className="alert warn">
                         <div>

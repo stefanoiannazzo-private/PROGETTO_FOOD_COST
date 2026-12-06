@@ -85,6 +85,9 @@ class EInvoiceConnectionsTest extends TestCase
         // la prima lettura parte subito dall'interfaccia
         $first = $this->ok($this->a->post('/api/supplier-invoices/connections/namirial/sync'));
         $this->assertSame(2, $first['result']['created']);
+        // NUOVO (D48): arrivate dal provider = importate subito, senza conferme
+        $this->assertSame(2, $first['result']['auto']['invoices']);
+        $this->assertSame(['applied'], DB::table('supplier_invoices')->where('company_id', $this->company)->distinct()->pluck('status')->all());
         $list = $this->ok($this->a->get('/api/supplier-invoices'))['data'];
         $this->assertCount(2, $list);
         $this->assertSame(['namirial', 'namirial'], array_column($list, 'source'));
