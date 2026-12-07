@@ -168,6 +168,16 @@ final class RecipeController extends Controller
                 $comparison = Presentation::compare($valuation, $full, $ctx->can('salaries.read'));
             }
         }
+        // NUOVO (D50) — voci del modello non ancora sostituite: il costo non è completo
+        $tplSlots = \App\Services\RecipeTemplates::slots($cid, $id);
+        if ($valuation) {
+            foreach ($tplSlots as $s) {
+                if (! $s['optional']) {
+                    $valuation['complete'] = false;
+                    $valuation['issues'][] = ['code' => 'template_slot', 'severity' => 'error', 'message' => "Voce del modello «{$s['name']}»: scegli il tuo prodotto.", 'path' => [$r->title]];
+                }
+            }
+        }
         $usedBy = DB::table('recipes as p')->join('recipe_components as c', 'c.revision_id', '=', 'p.current_revision_id')
             ->where('p.company_id', $cid)->where('c.sub_recipe_id', $id)->distinct()->orderBy('p.title')
             ->get(['p.id', 'p.code', 'p.title', 'p.status']);
@@ -183,6 +193,10 @@ final class RecipeController extends Controller
             'createdAt' => Clock::iso($r->created_at),
             'updatedAt' => Clock::iso($r->updated_at),
             'duplicatedFromId' => $r->duplicated_from_id,
+            // NUOVO (D50) — ricetta creata da un modello: voci ancora da sostituire con i prodotti del locale
+            'templateId' => $r->template_id ?? null,
+            'templateSlots' => $tplSlots,
+            'proposal' => DB::table('recipe_templates')->where('source_recipe_id', $id)->orderByDesc('created_at')->value('status'),
             'revision' => $form,
             'valuation' => Presentation::redactCost($valuation, $ctx),
             'valuationDate' => $date,
@@ -300,6 +314,9 @@ final class RecipeController extends Controller
             if (DB::table('recipes')->where('company_id', $cid)->where('code', $body['code'])->where('id', '<>', $id)->exists()) {
                 throw AppError::conflict('duplicate_code', "Il codice {$body['code']} è già in uso.", ['fields' => ['code' => 'Codice già in uso.']]);
             }
+            if (($body['status'] ?? $cur->status) === 'active') {
+                \App\Services\RecipeTemplates::assertNoSlots($cid, $id); // NUOVO (D50)
+            }
             // ricontrollo dei cicli dentro la transazione, con il grafo aggiornato
             Recipes::validateRevision($cid, $id, $body['revision']);
             DB::table('recipes')->where('id', $id)->update([
@@ -377,6 +394,9 @@ final class RecipeController extends Controller
         $ctx = $this->requireCompany($req, 'recipes.manage');
         $id = $this->uuid($id);
         $cid = $ctx->companyId();
+        if ($status === 'active') {
+            \App\Services\RecipeTemplates::assertNoSlots($cid, $id); // NUOVO (D50)
+        }
         $n = DB::table('recipes')->where('id', $id)->where('company_id', $cid)
             ->update(['status' => $status, 'updated_at' => Clock::now(), 'lock_version' => DB::raw('lock_version + 1')]);
         if (! $n) {
@@ -529,6 +549,7 @@ final class RecipeController extends Controller
                     DB::table($t)->whereIn('revision_id', $revs)->delete();
                 }
             }
+            DB::table('recipe_template_slots')->where('recipe_id', $id)->delete(); // NUOVO (D50)
             DB::table('recipe_cost_cache')->where('recipe_id', $id)->delete();
             DB::table('recipe_revisions')->where('recipe_id', $id)->delete();
             DB::table('recipes')->where('id', $id)->delete();

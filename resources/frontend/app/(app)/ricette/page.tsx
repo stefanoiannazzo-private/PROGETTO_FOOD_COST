@@ -73,11 +73,16 @@ export default function RecipesPage() {
         title="Ricette"
         sub={showCosts ? 'Valorizzazione corrente alla data odierna; i totali incompleti sono segnalati.' : undefined}
         actions={
-          can('recipes.manage') ? (
-            <Link className="btn primary" href="/ricette/nuova">
-              <Icon name="plus" /> Nuova ricetta
+          <>
+            <Link className="btn" href="/ricette/modelli">
+              <Icon name="template" /> Ricette modello
             </Link>
-          ) : null
+            {can('recipes.manage') ? (
+              <Link className="btn primary" href="/ricette/nuova">
+                <Icon name="plus" /> Nuova ricetta
+              </Link>
+            ) : null}
+          </>
         }
       />
       <ChangedListBanner type="recipe" />

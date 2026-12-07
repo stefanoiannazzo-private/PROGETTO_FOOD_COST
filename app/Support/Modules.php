@@ -20,7 +20,7 @@ final class Modules
             'label' => 'Food cost',
             'description' => 'Ricette, prodotti e prezzi, strumenti, utenze, dipendenti, importazioni, fatture XML e listini: il costo vero di ogni piatto.',
             'requires' => [],
-            'api' => ['recipes', 'ingredients', 'equipment', 'tariffs', 'employees', 'imports', 'supplier-invoices', 'snapshots', 'alerts', 'dashboard'],
+            'api' => ['recipes', 'recipe-templates', 'ingredients', 'equipment', 'tariffs', 'employees', 'imports', 'supplier-invoices', 'snapshots', 'alerts', 'dashboard'],
             'pages' => ['/ricette', '/ingredienti', '/strumenti', '/utenze', '/dipendenti', '/importazioni'],
         ],
         'profitability' => [

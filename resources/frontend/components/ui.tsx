@@ -36,6 +36,8 @@ const paths: Record<string, string> = {
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z',
   alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   check: 'M20 6 9 17l-5-5',
+  play: 'M6 4v16l14-8z',
+  template: 'M4 4h16v6H4zM4 14h7v6H4zM15 14h5v6h-5z',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4', // NUOVO (D41)
   plug: 'M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5', // NUOVO (D41)
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',

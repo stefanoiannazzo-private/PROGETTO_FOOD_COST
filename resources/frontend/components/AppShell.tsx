@@ -51,6 +51,7 @@ const NAV: Array<{ href: string; label: string; icon: string; perm?: string; adm
 const PLATFORM_NAV: Array<{ href: string; label: string; icon: string }> = [
   { href: '/piattaforma', label: 'Aziende', icon: 'layers' },
   { href: '/piattaforma/ricette', label: 'Tutte le ricette', icon: 'book' },
+  { href: '/piattaforma/modelli', label: 'Ricette modello', icon: 'template' },
   { href: '/piattaforma/prodotti', label: 'Tutti i prodotti', icon: 'box' },
   { href: '/piattaforma/prezzi', label: 'Statistiche prezzi', icon: 'search' },
   { href: '/piattaforma/confronti', label: 'Confronti ricette', icon: 'copy' },

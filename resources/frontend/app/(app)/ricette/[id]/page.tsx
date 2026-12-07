@@ -13,6 +13,7 @@ import { PageHead } from '@/components/AppShell'
 import { ChangesNotice, type Change } from '@/components/ChangeAlerts'
 import { CostSummary } from '@/components/CostSummary'
 import { fmtDuration, phaseTotals } from '@/components/RecipeEditor'
+import { ProposeDrawer, TemplateSlotsCard, type TemplateSlot } from '@/components/RecipeTemplates'
 import { Confirm, ErrorBox, errorMessage, Icon, NumberInput, Skeleton, StatusBadge, useToast } from '@/components/ui'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,6 +48,8 @@ interface Detail {
   permissions: { canEdit: boolean; costsVisible: boolean; salariesVisible: boolean; canSnapshot: boolean; canSetMenuPrice?: boolean }
   menuPrice?: { menuPrice: string; vatPercent: string } | null
   subrecipeLeadTimes?: Array<{ recipeId: string; title: string; minutes: string; waitingMinutes: string }>
+  templateSlots?: TemplateSlot[]
+  proposal?: string | null
 }
 
 export default function RecipeDetailPage() {
@@ -58,6 +61,7 @@ export default function RecipeDetailPage() {
   const [confirm, setConfirm] = useState<null | 'archive' | 'snapshot' | 'delete'>(null)
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
+  const [proposing, setProposing] = useState(false)
   const q = useQuery({
     queryKey: ['recipes', id, valDate],
     queryFn: () => api.get<Detail>(`/recipes/${id}`, valDate === todayIso() ? {} : { date: valDate }),
@@ -151,6 +155,19 @@ export default function RecipeDetailPage() {
                 <Icon name="copy" /> Duplica
               </button>
             ) : null}
+            {r.permissions.canEdit && r.status === 'active' && !r.templateSlots?.length ? (
+              r.proposal === 'pending' ? (
+                <span className="badge info" title="La proposta è in attesa di approvazione">
+                  Proposta al catalogo
+                </span>
+              ) : r.proposal === 'published' ? (
+                <span className="badge ok">Nel catalogo</span>
+              ) : (
+                <button className="btn" onClick={() => setProposing(true)} title="Rendila una ricetta modello per gli altri locali">
+                  <Icon name="template" /> Proponi al catalogo
+                </button>
+              )
+            ) : null}
             {r.permissions.canEdit ? (
               r.status === 'archived' ? (
                 <button className="btn" onClick={() => action(() => api.post(`/recipes/${id}/restore`), 'Ricetta ripristinata come bozza.').then(() => q.refetch())}>
@@ -168,6 +185,18 @@ export default function RecipeDetailPage() {
 
       <div className="editor">
         <div className="stack loose">
+          <TemplateSlotsCard slots={r.templateSlots ?? []} canEdit={r.permissions.canEdit} onChanged={() => void q.refetch()} />
+          {proposing ? (
+            <ProposeDrawer
+              recipeId={id}
+              title={r.title}
+              onClose={() => setProposing(false)}
+              onDone={() => {
+                setProposing(false)
+                void q.refetch()
+              }}
+            />
+          ) : null}
           <ChangesNotice key={id} type="recipe" id={id} changes={r.changes} />
           {r.description ? <p className="muted">{r.description}</p> : null}
 

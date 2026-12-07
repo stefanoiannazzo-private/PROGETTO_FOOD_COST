@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\IngredientController;
 use App\Http\Controllers\Api\PlatformController;
 use App\Http\Controllers\Api\PromoterController;
 use App\Http\Controllers\Api\RecipeController;
+use App\Http\Controllers\Api\RecipeTemplateController;
 use App\Http\Controllers\Api\SystemController;
 use App\Http\Controllers\Api\TariffBillController;
 use App\Http\Controllers\Api\SupplierInvoiceController;
@@ -191,6 +192,13 @@ Route::post('/employees/{id}/archive', [EmployeeController::class, 'archive']);
 Route::post('/employees/{id}/restore', [EmployeeController::class, 'restore']);
 
 // Ricette e snapshot
+// NUOVO (D50) — catalogo di ricette modello
+Route::get('/recipe-templates', [RecipeTemplateController::class, 'index']);
+Route::get('/recipe-templates/proposals', [RecipeTemplateController::class, 'proposals']);
+Route::post('/recipe-templates/propose', [RecipeTemplateController::class, 'propose']);
+Route::post('/recipe-templates/slots/{id}', [RecipeTemplateController::class, 'resolveSlot']);
+Route::get('/recipe-templates/{id}', [RecipeTemplateController::class, 'show']);
+Route::post('/recipe-templates/{id}/use', [RecipeTemplateController::class, 'use']);
 Route::get('/recipes', [RecipeController::class, 'index']);
 Route::get('/recipes/categories', [RecipeController::class, 'categories']);
 Route::get('/recipes/options', [RecipeController::class, 'options']);
@@ -293,6 +301,9 @@ Route::prefix('platform')->group(function () {
     Route::post('/invitations/{id}/send', [PlatformController::class, 'sendInvitation']);
     Route::post('/invitations/{id}/renew', [PlatformController::class, 'renewInvitation']);
     Route::get('/recipes', [PlatformController::class, 'recipes']);
+    Route::get('/recipe-templates', [RecipeTemplateController::class, 'adminIndex']); // NUOVO (D50)
+    Route::get('/recipe-templates/{id}', [RecipeTemplateController::class, 'adminShow']);
+    Route::put('/recipe-templates/{id}', [RecipeTemplateController::class, 'adminUpdate']);
     Route::get('/ingredients', [PlatformController::class, 'ingredients']);
     Route::get('/suppliers', [PlatformController::class, 'suppliers']);
     Route::get('/price-stats', [PlatformController::class, 'priceStats']);
