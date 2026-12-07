@@ -25,6 +25,11 @@ class DuplicatesTest extends TestCase
         $this->assertTrue(\App\Services\Duplicates::similar($st('ali di pollo'), $st('ALI DI POLLO bbq')), 'simile: da verificare');
         $this->assertTrue(\App\Services\Duplicates::similar($st('CIOCC. FONDENTE EXTRA ZAINI 1kg'), $st('CIOCCOLATO FONDENTE EXTRA ZAINI 1kg')));
         $this->assertFalse(\App\Services\Duplicates::similar($st('FILETTI ALICI 720GR'), $st('FILETTI ALICI 270GR')), 'formati diversi');
+        // NUOVO (R31): errori di battitura dei distributori e numeri scritti con la sigla
+        $this->assertTrue(\App\Services\Duplicates::similar($st('ASCIUG. PIEG. Z BLISS 2V 144 PZ'), $st('ASCIUG.PIGG.Z BLISS 2V 144 PZ')));
+        $this->assertTrue(\App\Services\Duplicates::similar($st('MAXBON PISTACCHIO PZ.24'), $st('MAXIBON PISTACCHIO PZ24')));
+        $this->assertFalse(\App\Services\Duplicates::similar($st('MAXIBON CLASSIC PZ24'), $st('MAXIBON CHOCO BROWNIE')));
+        $this->assertFalse(\App\Services\Duplicates::similar($st('NUII CARAM.NOCI PZ20'), $st('NUII CARAM.NOCI PZ24')), 'pezzi diversi');
         $this->assertFalse(\App\Services\Duplicates::similar($st('CONFETTURA ALBICOCCA 120% 1,5k'), $st('CONFETTURA FRAGOLA 120% 1,5k')));
         $this->assertFalse(\App\Services\Duplicates::similar($st('COSCE DI POLLO'), $st('COSTE DI POLLO')));
     }

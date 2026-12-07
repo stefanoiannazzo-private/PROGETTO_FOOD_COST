@@ -117,9 +117,13 @@ final class Duplicates
         $num = fn (array $x) => array_values(array_filter($x, fn ($w) => preg_match('/\d/', $w)));
         $na = $num($a);
         $nb = $num($b);
-        sort($na);
-        sort($nb);
-        if ($na !== $nb) {
+        // NUOVO (R31): conta solo il numero («pz24» = «24», «g90» = «90»)
+        $digits = fn (array $x) => array_map(fn ($w) => (string) preg_replace('/\D+/', '', $w), $x);
+        $da = $digits($na);
+        $db = $digits($nb);
+        sort($da);
+        sort($db);
+        if ($da !== $db) {
             return false;
         }
         $wa = array_values(array_diff($a, $na));
@@ -131,7 +135,11 @@ final class Duplicates
             }
             [$s, $l] = mb_strlen($x) <= mb_strlen($y) ? [$x, $y] : [$y, $x];
 
-            return (mb_strlen($s) >= 5 && levenshtein($x, $y) <= 1) || (mb_strlen($s) >= 4 && mb_strlen($s) <= 5 && mb_strlen($l) >= mb_strlen($s) + 3 && str_starts_with($l, $s));
+            return (mb_strlen($s) >= 5 && levenshtein($x, $y) <= 1)
+                // NUOVO (R31): stesse consonanti, a meno di vocali e doppie («pieg» / «pigg», «maxbon» / «maxibon»),
+                // ma non «cosc» / «cost»
+                || (mb_strlen($s) >= 4 && self::skeleton($x) === self::skeleton($y) && mb_strlen(self::skeleton($x)) >= 2)
+                || (mb_strlen($s) >= 4 && mb_strlen($s) <= 5 && mb_strlen($l) >= mb_strlen($s) + 3 && str_starts_with($l, $s));
         };
         $matched = 0;
         foreach ($wa as $x) {
@@ -146,6 +154,12 @@ final class Duplicates
         $unmatched = (count($wa) - $matched) + count($wb);
 
         return $matched >= 2 && $unmatched <= 1;
+    }
+
+    /** Consonanti della parola senza doppie: «pigg» → «pg», «maxibon» → «mxbn». */
+    private static function skeleton(string $w): string
+    {
+        return (string) preg_replace('/(.)\1+/u', '$1', (string) preg_replace('/[aeiouàèéìòù]/u', '', $w));
     }
 
     /** Segna come diversi tra loro i prodotti indicati (non verranno più proposti come doppi). */
