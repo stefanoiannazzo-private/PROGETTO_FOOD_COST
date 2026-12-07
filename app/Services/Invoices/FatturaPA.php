@@ -442,7 +442,7 @@ final class FatturaPA
      * Modalità di acquisto dedotta da unità di misura e descrizione:
      * KG → al kg, LT → al litro, N/NR/PZ/CF/CT… → a confezione (con il contenuto, se scritto nella descrizione).
      *
-     * @return array{mode: string, packageContent: ?string, packageUnit: ?string}
+     * @return array{mode: string, packageContent: ?string, packageUnit: ?string, pieceWeight: ?array{qty: string, unit: string}}
      */
     public static function guess(?string $um, string $desc): array
     {
@@ -479,7 +479,16 @@ final class FatturaPA
             }
         }
 
-        return ['mode' => $mode, 'packageContent' => $content, 'packageUnit' => $unit];
+        // NUOVO (R31): confezioni a pezzi («Gr90 P48», «GR.90PZ.20», «PZ24»): N pezzi, con il peso del pezzo se scritto.
+        // Prima «Gr90 P48» veniva letto come una confezione da 90 g (prezzo al kg 48 volte più alto).
+        $pieceWeight = null;
+        if ($mode === 'conf' && ! preg_match('/\d\s*[xX]\s*\d+(?:[.,]\d+)?\s*(?:kg|gr|g|ml|cl|lt|l)\b/i', $desc) && ($pc = \App\Support\PackSize::pieces($desc))) {
+            $content = (string) $pc['count'];
+            $unit = 'pz';
+            $pieceWeight = $pc['piece'];
+        }
+
+        return ['mode' => $mode, 'packageContent' => $content, 'packageUnit' => $unit, 'pieceWeight' => $pieceWeight];
     }
 
     private static function el(DOMXPath $xp, string $path, \DOMNode $ctx): ?DOMElement

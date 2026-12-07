@@ -660,6 +660,63 @@ final class IngredientController extends Controller
     }
 
     /** NUOVO (D46) — modifica a blocchi: stessa categoria e/o fornitore per più prodotti (es. quelli «Da classificare»). */
+    /** NUOVO (R31): «Formati da controllare» — prodotti con i pezzi scritti nel nome ma registrati in un altro modo. */
+    public function formatCheck(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage', 'costs.read');
+
+        return ['data' => \App\Support\FormatCheck::find($ctx->companyId())];
+    }
+
+    /**
+     * NUOVO (R31): applica il formato proposto. Il prezzo pagato non cambia: cambiano la confezione del prodotto,
+     * quella dei prezzi registrati con il formato sbagliato e l'abbinamento con le fatture future.
+     */
+    public function formatFix(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage', 'costs.read');
+        $b = $this->parseBody($req, S::object(['ids' => S::array(S::uuid())->min(1)->max(500)]));
+        $cid = $ctx->companyId();
+        $items = \App\Support\FormatCheck::find($cid, $b['ids']); // ricalcolate qui: non ci si fida del browser
+        if (! $items) {
+            return ['ok' => true, 'fixed' => 0, 'affectedRecipes' => []];
+        }
+        $ids = array_column($items, 'id');
+        $watch = ChangeAlerts::watch($cid, 'ingredients', $ids);
+        DB::transaction(function () use ($items, $cid, $ctx) {
+            foreach ($items as $it) {
+                $p = $it['proposed'];
+                $old = DB::table('ingredients')->where('id', $it['id'])->first(['package_content', 'package_unit', 'purchase_unit', 'unit_weight_kg', 'density_kg_per_l', 'lock_version']);
+                $set = ['package_content' => (string) $p['count'], 'package_unit' => 'pz'];
+                if ($p['pieceGrams'] !== null && $old->unit_weight_kg === null) {
+                    $set['unit_weight_kg'] = Dec::of($p['pieceGrams'])->div(Dec::of('1000'))->toFixed();
+                    if ($p['pieceIsVolume'] && $old->density_kg_per_l === null) {
+                        $set['density_kg_per_l'] = '1';
+                    }
+                }
+                if (in_array($old->purchase_unit, ['kg', 'litro', null, ''], true)) {
+                    $set['purchase_unit'] = 'confezione';
+                }
+                DB::table('ingredients')->where('id', $it['id'])->update([...$set, 'updated_at' => Clock::now(), 'lock_version' => $old->lock_version + 1]);
+                // prezzi registrati con il formato sbagliato (stessa confezione del prodotto): stesso importo, nuova confezione
+                $n = DB::table('ingredient_prices')->where('company_id', $cid)->where('ingredient_id', $it['id'])
+                    ->where('package_content', Dec::of($old->package_content)->toFixed(6))->where('package_unit', $old->package_unit)
+                    ->update(['package_content' => (string) $p['count'], 'package_unit' => 'pz']);
+                DB::table('invoice_line_maps')->where('company_id', $cid)->where('ingredient_id', $it['id'])->where('action', 'product')
+                    ->update(['mode' => 'conf', 'package_content' => (string) $p['count'], 'package_unit' => 'pz', 'updated_at' => Clock::now()]);
+                self::clearReview([$it['id']], ['weight', 'unit']);
+                Audit::log($cid, $ctx->userId(), 'ingredient', $it['id'], 'format_fixed', [
+                    'package' => ['from' => Audit::normalizeNum($old->package_content).' '.$old->package_unit, 'to' => $p['count'].' pz'],
+                    'piece' => $p['piece'] ? $p['piece']['qty'].' '.$p['piece']['unit'] : null, 'prices' => $n,
+                ]);
+            }
+        });
+        $affected = Costing::invalidate($cid, 'ingredients', $ids);
+        ChangeAlerts::commit($watch, $ctx->userId(), ['label' => count($ids) === 1 ? 'Formato di «'.$items[0]['name'].'» corretto' : 'Formato corretto per '.count($ids).' prodotti', 'seenIngredients' => true]);
+
+        return ['ok' => true, 'fixed' => count($ids), 'affectedRecipes' => Costing::describeRecipes($cid, $affected)];
+    }
+
     /** NUOVO (D48): «Ho controllato» — toglie l'avviso «Da completare» senza modificare il prodotto. */
     public function reviewed(Request $req, string $id): array
     {

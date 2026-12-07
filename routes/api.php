@@ -132,6 +132,8 @@ Route::get('/ingredients', [IngredientController::class, 'index']);
 Route::get('/ingredients/categories', [IngredientController::class, 'categories']);
 Route::get('/ingredients/duplicates', [IngredientController::class, 'duplicates']);
 Route::post('/ingredients/merge', [IngredientController::class, 'merge']);
+Route::get('/ingredients/format-check', [IngredientController::class, 'formatCheck']); // NUOVO (R31)
+Route::post('/ingredients/format-fix', [IngredientController::class, 'formatFix']);
 Route::post('/ingredients/bulk', [IngredientController::class, 'bulk']); // NUOVO (D46)
 Route::post('/ingredients/duplicates/ignore', [IngredientController::class, 'ignoreDuplicates']);
 Route::get('/ingredients/category-settings', [IngredientController::class, 'categorySettings']);

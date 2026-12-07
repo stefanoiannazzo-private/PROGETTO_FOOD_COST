@@ -151,10 +151,22 @@ class SupplierInvoicesTest extends TestCase
         $this->assertStringContainsString('Qtà verificata', (string) $saved);
 
         // formati scritti «al contrario» nella descrizione
-        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'AGNOLOTTO ATM gr.500')));
-        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'TORTELLINO ATM g.500')));
-        $this->assertSame(['conf', '500', 'g'], array_values(FatturaPA::guess('NR', 'GNOCCHI VIOLA ATM gr. 500')));
-        $this->assertSame(['conf', '1', 'kg'], array_values(FatturaPA::guess('NR', 'RAVIOLO ATM Kg. 1')));
+        $this->assertSame(['conf', '500', 'g'], array_values(array_slice(FatturaPA::guess('NR', 'AGNOLOTTO ATM gr.500'), 0, 3)));
+        $this->assertSame(['conf', '500', 'g'], array_values(array_slice(FatturaPA::guess('NR', 'TORTELLINO ATM g.500'), 0, 3)));
+        $this->assertSame(['conf', '500', 'g'], array_values(array_slice(FatturaPA::guess('NR', 'GNOCCHI VIOLA ATM gr. 500'), 0, 3)));
+        $this->assertSame(['conf', '1', 'kg'], array_values(array_slice(FatturaPA::guess('NR', 'RAVIOLO ATM Kg. 1'), 0, 3)));
+
+        // NUOVO (R31): confezioni a pezzi con le sigle dei distributori
+        $pz = fn (string $d) => [FatturaPA::guess('NR', $d)['packageContent'], FatturaPA::guess('NR', $d)['packageUnit'], FatturaPA::guess('NR', $d)['pieceWeight']];
+        $this->assertSame(['48', 'pz', ['qty' => '90', 'unit' => 'g']], $pz('Rdb Sup.alb.melange Gr90 P48'));
+        $this->assertSame(['20', 'pz', ['qty' => '90', 'unit' => 'g']], $pz('DLF TULIPANO CIOCC. GR.90PZ.20'));
+        $this->assertSame(['20', 'pz', ['qty' => '90', 'unit' => 'g']], $pz('Dlf Tulipano Cioc.biancop20G90'));
+        $this->assertSame(['56', 'pz', ['qty' => '80', 'unit' => 'g']], $pz('Dlf Croiss.integr.top G80 P56'));
+        $this->assertSame(['24', 'pz', null], $pz('MAXBON PISTACCHIO PZ.24'));
+        $this->assertSame(['144', 'pz', null], $pz('ASCIUG. PIEG. Z BLISS 2V 144 PZ'));
+        $this->assertSame(['9', 'l', null], $pz('ACQUA NATURALE 6X1,5L'));
+        $this->assertSame(['250', 'pz', null], $pz('Tov. Carta Paglia 30X40 250 Pz')); // «30X40» è la misura, non una multipla // le multiple «6X1,5L» restano come prima
+        $this->assertSame(['700', 'g', null], $pz('PASSATA DI POMODORO 700G'));
     }
 
     /** Fattura con righe di merce: [codice, descrizione, quantità, UM, prezzo, sconto%]. */

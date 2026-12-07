@@ -825,7 +825,7 @@ final class SupplierInvoiceController extends Controller
         }
         $nonFood = \App\Support\NonFood::isCategory($c['cid'], $g['category'], $c['nonFood']);
         if ($mode === 'conf' && $unit === 'pz' && ! $nonFood) {
-            $size = \App\Support\PackSize::fromName($l['description']);
+            $size = $l['pieceWeight'] ?? \App\Support\PackSize::fromName($l['description']);
             $f = $size ? ['g' => [1, 'g'], 'kg' => [1000, 'g'], 'ml' => [1, 'ml'], 'cl' => [10, 'ml'], 'l' => [1000, 'ml']][$size['unit']] ?? null : null;
             if ($f && (float) $size['qty'] > 0) {
                 $decision['pieceSize'] = Dec::of(str_replace(',', '.', (string) $size['qty']))->times($f[0])->toFixed();

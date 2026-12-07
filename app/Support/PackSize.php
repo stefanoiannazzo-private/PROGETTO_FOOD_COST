@@ -35,6 +35,42 @@ class PackSize
         return null;
     }
 
+    /**
+     * NUOVO (R31) — confezioni a pezzi scritte con le sigle dei distributori:
+     * «G80 P56» (56 pezzi da 80 g), «GR.90PZ.20», «Gr90 P48», «PZ24», «PZ.24», «144 PZ», «20 pezzi da 90 g».
+     * Restituisce il numero di pezzi (≥ 2) e, se scritto, il peso/volume del pezzo.
+     *
+     * @return array{count: int, piece: ?array{qty: string, unit: string}}|null
+     */
+    public static function pieces(?string $name): ?array
+    {
+        $s = mb_strtolower((string) $name);
+        $num = '(\d+(?:[.,]\d+)?)';
+        // peso del pezzo: «90 g», «90gr», oppure con la sigla prima: «g80», «gr90», «gr.90», «g.80»
+        $piece = null;
+        if (preg_match("/(?<![a-z])(kg|gr|g|ml|cl|lt)\.?\s*{$num}(?![\d.,]*\s*(?:kg|gr|g|ml|cl|lt|l)(?![a-z]))/u", $s, $m) && (float) str_replace(',', '.', $m[2]) > 0) {
+            $piece = ['qty' => self::fmt((float) str_replace(',', '.', $m[2])), 'unit' => self::UNITS[$m[1]]];
+        } elseif (preg_match("/{$num}\s*(kg|grammi|gr|g|ml|cl|lt)(?![a-z])/u", $s, $m) && (float) str_replace(',', '.', $m[1]) > 0) {
+            $piece = ['qty' => self::fmt((float) str_replace(',', '.', $m[1])), 'unit' => self::UNITS[$m[2]]];
+        }
+        // numero di pezzi: «pz24», «pz.20», «pzz 12», «pezzi 20», «p56» (solo accanto a un peso), «144 pz», «20 pezzi»
+        $count = null;
+        if (preg_match('/(?<![a-z])(?:pz|pzz|pezzi|pcs)\.?\s*(\d{1,4})(?![\d.,])/u', $s, $m)) {
+            $count = (int) $m[1];
+        } elseif (preg_match('/(?<![\d.,])(\d{1,4})\s*(?:pz|pzz|pezzi|pcs)(?![a-z])/u', $s, $m)) {
+            $count = (int) $m[1];
+        } elseif ($piece && preg_match('/(?<![a-z])p\.?\s*(\d{1,4})(?![\d.,])/u', $s, $m)) {
+            $count = (int) $m[1];
+        } elseif ($piece && preg_match('/p\.?(\d{1,4})(?=\s*(?:kg|gr|g)\.?\s*\d)/u', $s, $m)) {
+            $count = (int) $m[1]; // attaccato al nome: «biancop20G90»
+        }
+        if ($count === null || $count < 2) {
+            return null;
+        }
+
+        return ['count' => $count, 'piece' => $piece];
+    }
+
     private static function fmt(float $v): string
     {
         return rtrim(rtrim(number_format($v, 3, '.', ''), '0'), '.');

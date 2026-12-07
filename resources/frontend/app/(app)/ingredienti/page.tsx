@@ -1,5 +1,6 @@
 'use client'
 import { ReviewBadge, type ReviewNote } from '@/components/ReviewBadge'
+import { FormatCheckBanner } from '@/components/FormatCheck'
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -185,6 +186,8 @@ export default function IngredientsPage() {
           </button>
         </div>
       ) : null}
+      {/* NUOVO (R31): confezioni a pezzi registrate male («Gr90 P48» salvato come 90 g) */}
+      <FormatCheckBanner enabled={can('ingredients.manage') && showCosts} />
       {/* NUOVO (D48): prodotti registrati dall'importazione automatica con qualche dato da controllare */}
       {Number(query.data?.meta.toReview ?? 0) > 0 && state.filters.review !== '1' ? (
         <div className="alert warn" style={{ marginBottom: 12 }}>
