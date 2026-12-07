@@ -281,9 +281,15 @@ export default function IngredientsPage() {
           </>
         }
         empty={
+          state.q.trim() !== '' || Object.entries(state.filters).some(([k, v]) => v !== '' && v !== 'all' && !(k === 'archived' && v === '0')) ? (
+            <Empty title="Nessun prodotto con questi filtri" action={<button className="btn" onClick={() => update({ q: '', filters: {} })}>Azzera ricerca e filtri</button>}>
+              Cambia la ricerca o togli qualche filtro per vedere gli altri prodotti.
+            </Empty>
+          ) : (
           <Empty title="Nessun ingrediente" action={can('ingredients.manage') ? <button className="btn primary" onClick={() => setCreating(true)}>Aggiungi il primo ingrediente</button> : null}>
             Inserisci gli ingredienti uno alla volta o importali da Excel/CSV.
           </Empty>
+          )
         }
       />
       {creating ? <CreateIngredientDrawer onClose={() => setCreating(false)} /> : null}

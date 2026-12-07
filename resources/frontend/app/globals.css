@@ -1167,3 +1167,23 @@ span.ellipsis.topbar-company { display: inline-block; }
 @media (max-width: 720px) { .qi-row { flex-direction: column; } .qi-reasons { max-width: none; justify-content: flex-start; } }
 .bulk-bar { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--surface, #fff); border: 1px solid var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
 .sel-col { width: 34px; }
+
+/* NUOVO (D49) — magazzino su smartphone: elenchi con i numeri sempre visibili */
+.only-mobile { display: none; }
+.mlist { display: flex; flex-direction: column; }
+.mlist-row { display: flex; gap: 10px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--border); background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font: inherit; color: inherit; width: 100%; }
+.mlist-row:first-child { border-top: 0; }
+.mlist-main { flex: 1; min-width: 0; }
+.mlist-main > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlist-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mlist-num strong { display: block; font-size: 15px; }
+.mlist-extra { padding: 4px 14px 12px; display: flex; gap: 10px; align-items: center; }
+.stock-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 260px)); gap: 12px; }
+@media (max-width: 720px) {
+  .only-desktop { display: none !important; }
+  .only-mobile { display: block; }
+  .stock-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; align-self: stretch; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .stock-tabs button { white-space: nowrap; flex: 0 0 auto; }
+  .stock-kpis { grid-template-columns: 1fr 1fr; }
+  .stock-kpis .card-pad { padding: 12px; }
+}
