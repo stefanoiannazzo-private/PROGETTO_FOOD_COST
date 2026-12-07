@@ -1196,3 +1196,38 @@ span.ellipsis.topbar-company { display: inline-block; }
 .tpl-bar i { display: block; height: 100%; background: var(--ok); }
 .tpl-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 900px) { .tpl-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* NUOVO (D51) — catalogo in stile rivista e foto dei piatti */
+.pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.pill:hover { border-color: var(--accent); }
+.pill.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pill.soft.on { background: var(--accent-soft); color: var(--accent); }
+.dish-photo { position: relative; aspect-ratio: 4 / 3; background: var(--bg); overflow: hidden; }
+.dish-photo.wide { aspect-ratio: 16 / 9; }
+.dish-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dish-ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text); opacity: .35; font-size: 13px; }
+.dish-ph svg { width: 34px; height: 34px; }
+.mag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+.mag-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+.mag-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.mag-tag { position: absolute; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; background: var(--surface); display: inline-flex; gap: 4px; align-items: center; }
+.mag-tag.left { left: 10px; bottom: 10px; }
+.mag-tag.right { right: 10px; top: 10px; }
+.mag-tag.ok { background: var(--ok-soft); color: var(--ok); }
+.mag-tag.warn { background: var(--warn-soft); color: var(--warn); }
+.mag-body { padding: 14px 16px 16px; display: flex; flex-direction: column; flex: 1; gap: 4px; }
+.mag-course { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 600; }
+.mag-title { font-size: 20px; line-height: 1.25; margin: 0; }
+.mag-desc { margin: 2px 0 0; color: var(--text); opacity: .72; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mag-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; opacity: .8; margin-top: 8px; }
+.mag-meta span { display: inline-flex; gap: 4px; align-items: center; }
+.mag-go { margin-top: auto; padding-top: 12px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); }
+.tpl-hero { border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--surface); }
+.tpl-hero .dish-photo { aspect-ratio: auto; height: clamp(220px, 30vw, 340px); }
+.tpl-hero-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 720px) {
+  .mag-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .pill-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .tpl-hero .dish-photo { height: auto; aspect-ratio: 4 / 3; }
+}

@@ -9,6 +9,7 @@ use App\Domain\Costing\Units;
 use App\Support\AppError;
 use App\Support\Clock;
 use App\Support\TemplateCatalog;
+use App\Services\DishPhotos;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -262,13 +263,27 @@ final class RecipeTemplates
             $out[] = ['id' => $t->id, 'title' => $t->title, 'course' => $t->course, 'segment' => $t->segment, 'description' => $t->description,
                 'portions' => $t->portions, 'videoUrl' => $t->video_url, 'videoKind' => self::videoKind($t->video_url),
                 'phases' => count($b['phases']), 'minutes' => (string) array_sum(array_map(fn ($p) => (float) $p['minutes'], $b['phases'])),
-                'have' => $have, 'needed' => count($req), 'community' => $t->source_company_id !== null];
+                'have' => $have, 'needed' => count($req), 'community' => $t->source_company_id !== null, 'photoAt' => Clock::iso($t->photo_at), ...self::effort($b['phases'])];
         }
         if (($q['sort'] ?? 'coverage') === 'coverage') {
             usort($out, fn ($a, $b) => [($b['needed'] ? $b['have'] / $b['needed'] : 0), $a['title']] <=> [($a['needed'] ? $a['have'] / $a['needed'] : 0), $b['title']]);
         }
 
         return $out;
+    }
+
+    /** Minuti di lavoro (fasi non di attesa, minuti della persona se indicati) e difficoltà: Facile ≤ 30, Media ≤ 90, poi Elaborata. */
+    public static function effort(array $phases): array
+    {
+        $work = 0.0;
+        foreach ($phases as $p) {
+            if (! empty($p['waiting'])) {
+                continue;
+            }
+            $work += (float) ($p['roleMinutes'] ?? 0) ?: (float) ($p['minutes'] ?? 0);
+        }
+
+        return ['workMinutes' => (string) round($work), 'difficulty' => $work <= 30 ? 'Facile' : ($work <= 90 ? 'Media' : 'Elaborata')];
     }
 
     public static function find(string $id, bool $publishedOnly = true): object
@@ -291,7 +306,8 @@ final class RecipeTemplates
 
         return ['id' => $t->id, 'title' => $t->title, 'course' => $t->course, 'segment' => $t->segment, 'description' => $t->description,
             'portions' => $portions ?? (string) $t->portions, 'basePortions' => $t->portions, 'videoUrl' => $t->video_url, 'videoKind' => self::videoKind($t->video_url),
-            'community' => $t->source_company_id !== null,
+            'community' => $t->source_company_id !== null, 'photoAt' => Clock::iso($t->photo_at), 'photoSource' => $t->photo_source, ...self::effort($b['phases']),
+            'minutes' => (string) array_sum(array_map(fn ($p) => (float) $p['minutes'], $b['phases'])),
             'items' => array_map(function ($i) use ($f, $products, $maps) {
                 $m = self::match($i, $products, $maps);
 
@@ -548,6 +564,10 @@ final class RecipeTemplates
             'source_company_id' => $cid, 'source_recipe_id' => $r->id, 'proposed_by' => $ctx->userId(), 'proposal_note' => $note,
             'created_at' => Clock::now(), 'updated_at' => Clock::now(),
         ]);
+        if ($r->photo_path && is_file(storage_path('app/'.$r->photo_path))) {
+            $copy = DishPhotos::store((string) file_get_contents(storage_path('app/'.$r->photo_path)), 'tpl');
+            DB::table('recipe_templates')->where('id', $id)->update(['photo_path' => $copy, 'photo_source' => 'locale', 'photo_at' => Clock::now()]);
+        }
         Audit::log($cid, $ctx->userId(), 'recipe', $r->id, 'proposed_to_catalog', ['template' => $id]);
         try {
             $company = DB::table('companies')->where('id', $cid)->value('name');

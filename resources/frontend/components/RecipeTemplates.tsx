@@ -1,7 +1,7 @@
 'use client'
 
 /** NUOVO (D50) — Ricette modello: voci da sostituire nella ricetta, proposta al catalogo, icona del video. */
-import { useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { api } from '@/lib/api'
 import { euro, num } from '@/lib/num'
 import { AsyncPicker, type PickerOption } from '@/components/AsyncPicker'
@@ -25,6 +25,99 @@ export function VideoBadge({ kind }: { kind: string | null }) {
     <span className="badge" title={`Video su ${VIDEO_LABEL[kind] ?? kind}`}>
       <Icon name="play" /> {VIDEO_LABEL[kind] ?? 'Video'}
     </span>
+  )
+}
+
+/** Foto del piatto 4:3 con segnaposto (icona e portata) se manca o non si carica. */
+export function DishPhoto({ src, course, alt, children, className }: { src: string | null; course?: string | null; alt: string; children?: ReactNode; className?: string }) {
+  const [broken, setBroken] = useState(false)
+  return (
+    <div className={`dish-photo ${className ?? ''}`}>
+      {src && !broken ? (
+        <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setBroken(true)} />
+      ) : (
+        <div className="dish-ph" aria-hidden="true">
+          <Icon name="chef" />
+          {course ? <span>{course}</span> : null}
+        </div>
+      )}
+      {children}
+    </div>
+  )
+}
+
+/** Foto facoltativa della ricetta del locale: aggiungi, cambia, togli. */
+export function RecipePhotoCard({ recipeId, title, photoAt, canEdit, onChanged }: { recipeId: string; title: string; photoAt: string | null; canEdit: boolean; onChanged: () => void }) {
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  if (!photoAt && !canEdit) return null
+  const upload = async (f: File) => {
+    setBusy(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', f)
+      await api.upload(`/recipes/${recipeId}/photo`, fd)
+      toast('Foto salvata')
+      onChanged()
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await api.del(`/recipes/${recipeId}/photo`)
+      toast('Foto tolta')
+      onChanged()
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const picker = (
+    <input
+      ref={input}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      hidden
+      onChange={(e) => {
+        const f = e.target.files?.[0]
+        if (f) void upload(f)
+        e.target.value = ''
+      }}
+    />
+  )
+  if (!photoAt) {
+    return (
+      <div className="card card-pad row wrap" style={{ gap: 10 }}>
+        {picker}
+        <Icon name="camera" />
+        <div className="grow small muted">Foto del piatto (facoltativa): la vedi qui e, se proponi la ricetta al catalogo, la vedranno anche gli altri locali.</div>
+        <button className="btn sm" disabled={busy} onClick={() => input.current?.click()}>
+          <Icon name="upload" /> {busy ? 'Carico…' : 'Aggiungi foto'}
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="card" style={{ overflow: 'hidden' }}>
+      {picker}
+      <DishPhoto src={`/api/recipes/${recipeId}/photo?v=${encodeURIComponent(photoAt)}`} alt={title} className="wide" />
+      {canEdit ? (
+        <div className="row" style={{ gap: 8, padding: 10, justifyContent: 'flex-end' }}>
+          <button className="btn sm" disabled={busy} onClick={() => input.current?.click()}>
+            <Icon name="camera" /> Cambia foto
+          </button>
+          <button className="btn sm ghost" disabled={busy} onClick={() => void remove()}>
+            Togli
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 

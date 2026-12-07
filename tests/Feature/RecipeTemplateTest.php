@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\ApiClient;
 use Tests\TestCase;
 
@@ -117,5 +119,75 @@ class RecipeTemplateTest extends TestCase
         $this->assertSame('youtube', $c['videoKind']);
         $this->assertTrue($c['community']);
         $this->assertSame('published', $this->ok($this->a->get('/api/recipe-templates/proposals'))['data'][0]['status']);
+    }
+
+    private static function jpeg(int $w, int $h): UploadedFile
+    {
+        $im = imagecreatetruecolor($w, $h);
+        imagefill($im, 0, 0, imagecolorallocate($im, 200, 120, 40));
+        ob_start();
+        imagejpeg($im);
+        $bytes = (string) ob_get_clean();
+        $path = tempnam(sys_get_temp_dir(), 'ph').'.jpg';
+        file_put_contents($path, $bytes);
+
+        return new UploadedFile($path, 'piatto.jpg', 'image/jpeg', null, true);
+    }
+
+    public function test_foto_dei_modelli_e_delle_ricette(): void
+    {
+        config(['foodcost.dish_ai.key' => '']);
+        $tpl = $this->carbonara();
+        $this->assertNull($tpl['photoAt']);
+        $this->assertSame(404, $this->a->get("/api/recipe-templates/{$tpl['id']}/photo")->status);
+
+        $this->createUser('super@ph.test', 'Super', true);
+        $s = $this->loginAs('super@ph.test');
+        $this->assertFalse($this->ok($s->get('/api/platform/recipe-templates'))['aiPhotos']);
+        // senza conferma dei diritti non si carica
+        $this->assertSame(422, $s->request('POST', "/api/platform/recipe-templates/{$tpl['id']}/photo", null, true, null, ['file' => self::jpeg(1600, 900)])->status);
+        $this->ok($s->request('POST', "/api/platform/recipe-templates/{$tpl['id']}/photo", null, true, null, ['file' => self::jpeg(1600, 900)], ['rights' => '1']));
+        $r = $this->a->get("/api/recipe-templates/{$tpl['id']}/photo");
+        $this->assertSame(200, $r->status);
+        $path = DB::table('recipe_templates')->where('id', $tpl['id'])->value('photo_path');
+        [$w, $h] = getimagesize(storage_path('app/'.$path));
+        $this->assertSame([1200, 900], [$w, $h]); // tagliata 4:3 e ridotta
+        $this->assertNotNull($this->carbonara()['photoAt']);
+        // l'AI senza chiave non parte
+        $this->assertSame(422, $s->post("/api/platform/recipe-templates/{$tpl['id']}/photo/generate", [])->status);
+
+        // con la chiave: foto generata in attesa, poi «Usa questa»
+        config(['foodcost.dish_ai.key' => 'sk-test']);
+        $im = imagecreatetruecolor(1536, 1024);
+        ob_start();
+        imagejpeg($im);
+        Http::fake(['api.openai.com/*' => Http::response(['data' => [['b64_json' => base64_encode((string) ob_get_clean())]]])]);
+        $this->ok($s->post("/api/platform/recipe-templates/{$tpl['id']}/photo/generate", []));
+        Http::assertSent(fn ($req) => str_contains($req['prompt'], 'Spaghetti alla carbonara') && str_contains($req['prompt'], 'Guanciale'));
+
+        $this->assertTrue($this->ok($s->get("/api/platform/recipe-templates/{$tpl['id']}"))['candidate']);
+        $this->ok($s->post("/api/platform/recipe-templates/{$tpl['id']}/photo/accept", []));
+        $d = $this->ok($s->get("/api/platform/recipe-templates/{$tpl['id']}"));
+        $this->assertSame('ai', $d['photoSource']);
+        $this->assertFalse($d['candidate']);
+        $this->assertFileDoesNotExist(storage_path('app/'.$path)); // la vecchia foto è stata eliminata
+
+        // foto facoltativa della ricetta del locale, copiata nella proposta
+        $moz = $this->product('Mozzarella', 'Latticini');
+        $rid = $this->ok($this->a->post('/api/recipes', ['title' => 'Pizza bianca', 'category' => 'Pizze', 'status' => 'active', 'revision' => [
+            'portions' => '1', 'components' => [['kind' => 'ingredient', 'ingredientId' => $moz, 'quantity' => '100', 'unit' => 'g']]]]))['id'];
+        $this->assertNull($this->ok($this->a->get("/api/recipes/{$rid}"))['photoAt']);
+        $this->ok($this->a->request('POST', "/api/recipes/{$rid}/photo", null, true, null, ['file' => self::jpeg(800, 800)]));
+        $this->assertSame(200, $this->a->get("/api/recipes/{$rid}/photo")->status);
+        $this->assertNotNull($this->ok($this->a->get("/api/recipes/{$rid}"))['photoAt']);
+        $this->assertSame(422, $this->a->request('POST', "/api/recipes/{$rid}/photo", null, true, null, ['file' => self::jpeg(200, 150)])->status); // troppo piccola
+        $p = $this->ok($this->a->post('/api/recipe-templates/propose', ['recipeId' => $rid]));
+        $this->assertSame('locale', DB::table('recipe_templates')->where('id', $p['id'])->value('photo_source'));
+        $this->ok($this->a->del("/api/recipes/{$rid}/photo"));
+        $this->assertSame(404, $this->a->get("/api/recipes/{$rid}/photo")->status);
+        // un altro locale non vede la foto
+        $other = $this->createCompany('Altro');
+        $this->addMember($other, $this->createUser('b@tpl.test', 'B'), 'admin');
+        $this->assertSame(404, $this->loginAs('b@tpl.test')->get("/api/recipes/{$rid}/photo")->status);
     }
 }

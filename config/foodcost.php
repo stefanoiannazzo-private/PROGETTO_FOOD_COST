@@ -26,6 +26,15 @@ return [
     'support_hours' => (string) env('SUPPORT_HOURS', ''),
     'support_max_bytes' => (int) env('SUPPORT_MAX_BYTES', 8 * 1024 * 1024),
     'bill_max_bytes' => (int) env('BILL_MAX_BYTES', 10 * 1024 * 1024),
+    // NUOVO (D51) — foto dei piatti generate con l'AI (OpenAI Images). Senza chiave il pulsante «Genera con AI» non compare.
+    'dish_ai' => [
+        'key' => (string) env('OPENAI_API_KEY', ''),
+        'url' => (string) env('DISH_AI_URL', 'https://api.openai.com/v1/images/generations'),
+        'model' => (string) env('DISH_AI_MODEL', 'gpt-image-2.5-flare'),
+        'quality' => (string) env('DISH_AI_QUALITY', 'medium'),
+        'timeout' => (int) env('DISH_AI_TIMEOUT', 150),
+    ],
+    'photo_max_bytes' => (int) env('PHOTO_MAX_BYTES', 8 * 1024 * 1024),
     'bill_ai' => [
         'key' => (string) env('ANTHROPIC_API_KEY', ''),
         'url' => (string) env('BILL_AI_URL', 'https://api.anthropic.com/v1/messages'),

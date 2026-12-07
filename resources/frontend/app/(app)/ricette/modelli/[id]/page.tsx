@@ -8,8 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useCan } from '@/lib/session'
 import { minutes, num } from '@/lib/num'
-import { PageHead } from '@/components/AppShell'
-import { VIDEO_LABEL } from '@/components/RecipeTemplates'
+import { DishPhoto, VIDEO_LABEL } from '@/components/RecipeTemplates'
 import { ErrorBox, Icon, NumberInput, Skeleton, errorMessage, useToast } from '@/components/ui'
 
 interface Detail {
@@ -22,6 +21,11 @@ interface Detail {
   videoUrl: string | null
   videoKind: string | null
   community: boolean
+  photoAt: string | null
+  photoSource: string | null
+  minutes: string
+  workMinutes: string
+  difficulty: string
   items: Array<{ key: string; name: string; category: string | null; quantity: string; unit: string; optional: boolean; match: { id: string; name: string } | null }>
   phases: Array<{ name: string; minutes: string; waiting: boolean; description: string | null; role: string | null; equipment: string | null }>
 }
@@ -77,42 +81,62 @@ export default function TemplateDetailPage() {
       setBusy(false)
     }
   }
+  const have = t.items.filter((i) => i.match && !i.optional).length
+  const needed = t.items.filter((i) => !i.optional).length
   return (
     <>
-      <PageHead
-        title={t.title}
-        sub={
-          <span className="row wrap">
-            <span className="badge">{t.course}</span>
-            {t.community ? <span className="badge info">proposta da un locale</span> : null}
-            <span className="faint small">modello per {num(t.basePortions)} porzioni</span>
-          </span>
-        }
-        actions={
-          <Link className="btn" href="/ricette/modelli">
-            ← Catalogo
-          </Link>
-        }
-      />
+      <div className="row" style={{ marginBottom: 12 }}>
+        <Link className="btn sm ghost" href="/ricette/modelli">
+          ← Catalogo
+        </Link>
+      </div>
       <div className="stack loose">
-        {t.description ? <p className="muted" style={{ margin: 0 }}>{t.description}</p> : null}
-        <div className="card card-pad row wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
-          <div style={{ width: 160 }}>
-            <label className="small faint" htmlFor="tpl-portions">
-              Porzioni
-            </label>
-            <NumberInput value={portions ?? t.basePortions} onChange={setPortions} ariaLabel="Porzioni" />
+        <div className="tpl-hero">
+          <DishPhoto src={t.photoAt ? `/api/recipe-templates/${t.id}/photo?v=${encodeURIComponent(t.photoAt)}` : null} course={t.course} alt={t.title} />
+          <div className="tpl-hero-body">
+            <div className="mag-course">
+              {t.course}
+              {t.community ? ' · proposta da un locale' : ''}
+            </div>
+            <h1 style={{ margin: 0, fontSize: 26, lineHeight: 1.2 }}>{t.title}</h1>
+            <div className="mag-meta" style={{ marginTop: 2 }}>
+              <span>
+                <Icon name="users" /> modello per {num(t.basePortions)} porzioni
+              </span>
+              <span>
+                <Icon name="clock" /> {minutes(t.minutes)}
+              </span>
+              <span title={`Lavoro: ${minutes(t.workMinutes)}`}>
+                <Icon name="chef" /> {t.difficulty}
+              </span>
+              <span>
+                <Icon name="check" /> Hai {have} ingredienti su {needed}
+              </span>
+            </div>
+            {t.description ? (
+              <p className="muted" style={{ margin: '4px 0 0' }}>
+                {t.description}
+              </p>
+            ) : null}
+            <div className="row wrap" style={{ gap: 10, alignItems: 'flex-end', marginTop: 8 }}>
+              <div style={{ width: 140 }}>
+                <label className="small faint">Porzioni</label>
+                <NumberInput value={portions ?? t.basePortions} onChange={setPortions} ariaLabel="Porzioni" />
+              </div>
+              {can('recipes.manage') ? (
+                <button className="btn primary" disabled={busy} onClick={() => void use()}>
+                  <Icon name="plus" /> {busy ? 'Creo…' : 'Usa questo modello'}
+                </button>
+              ) : null}
+              {t.videoUrl && t.videoKind !== 'youtube' ? <Video url={t.videoUrl} kind={t.videoKind} /> : null}
+            </div>
+            <div className="small faint">
+              {missing ? `Ti mancano ${missing} ingredienti: nella ricetta restano da scegliere tra i tuoi prodotti.` : 'Hai tutti gli ingredienti: la ricetta nasce già completa, da controllare.'}
+              {t.photoSource === 'ai' ? ' · Foto illustrativa generata con l’AI.' : ''}
+            </div>
           </div>
-          <div className="grow small muted">
-            {missing ? `Ti mancano ${missing} ingredienti: nella ricetta restano da scegliere tra i tuoi prodotti.` : 'Hai tutti gli ingredienti: la ricetta nasce già completa, da controllare.'}
-          </div>
-          {can('recipes.manage') ? (
-            <button className="btn primary" disabled={busy} onClick={() => void use()}>
-              <Icon name="plus" /> {busy ? 'Creo…' : 'Usa questo modello'}
-            </button>
-          ) : null}
         </div>
-        {t.videoUrl ? <Video url={t.videoUrl} kind={t.videoKind} /> : null}
+        {t.videoUrl && t.videoKind === 'youtube' ? <Video url={t.videoUrl} kind={t.videoKind} /> : null}
         <div className="tpl-two">
           <div className="card">
             <div className="card-head">

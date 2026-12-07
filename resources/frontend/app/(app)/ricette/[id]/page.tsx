@@ -13,7 +13,7 @@ import { PageHead } from '@/components/AppShell'
 import { ChangesNotice, type Change } from '@/components/ChangeAlerts'
 import { CostSummary } from '@/components/CostSummary'
 import { fmtDuration, phaseTotals } from '@/components/RecipeEditor'
-import { ProposeDrawer, TemplateSlotsCard, type TemplateSlot } from '@/components/RecipeTemplates'
+import { ProposeDrawer, RecipePhotoCard, TemplateSlotsCard, type TemplateSlot } from '@/components/RecipeTemplates'
 import { Confirm, ErrorBox, errorMessage, Icon, NumberInput, Skeleton, StatusBadge, useToast } from '@/components/ui'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -50,6 +50,7 @@ interface Detail {
   subrecipeLeadTimes?: Array<{ recipeId: string; title: string; minutes: string; waitingMinutes: string }>
   templateSlots?: TemplateSlot[]
   proposal?: string | null
+  photoAt?: string | null
 }
 
 export default function RecipeDetailPage() {
@@ -198,6 +199,7 @@ export default function RecipeDetailPage() {
             />
           ) : null}
           <ChangesNotice key={id} type="recipe" id={id} changes={r.changes} />
+          <RecipePhotoCard recipeId={id} title={r.title} photoAt={r.photoAt ?? null} canEdit={r.permissions.canEdit && r.status !== 'archived'} onChanged={() => void q.refetch()} />
           {r.description ? <p className="muted">{r.description}</p> : null}
 
           {r.comparison ? (

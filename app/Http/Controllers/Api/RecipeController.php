@@ -195,6 +195,7 @@ final class RecipeController extends Controller
             'duplicatedFromId' => $r->duplicated_from_id,
             // NUOVO (D50) — ricetta creata da un modello: voci ancora da sostituire con i prodotti del locale
             'templateId' => $r->template_id ?? null,
+            'photoAt' => Clock::iso($r->photo_at ?? null), // NUOVO (D51)
             'templateSlots' => $tplSlots,
             'proposal' => DB::table('recipe_templates')->where('source_recipe_id', $id)->orderByDesc('created_at')->value('status'),
             'revision' => $form,

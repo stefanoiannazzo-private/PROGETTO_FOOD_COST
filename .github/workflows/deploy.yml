@@ -8,6 +8,7 @@
 #   CRON_KEY                                 chiave del cron dell'hosting (https://<sito>/api/cron?k=<CRON_KEY>)
 #   DEPLOY_KEY                               chiave del passo finale (migrazioni) dopo il caricamento
 #   SMTP_USER, SMTP_PASS                     facoltativi: casella del dominio che invia gli inviti (smtps.aruba.it, porta 465)
+#   OPENAI_API_KEY                           facoltativo: foto dei piatti generate con l'AI nella Console (senza, le foto si caricano a mano)
 #   ANTHROPIC_API_KEY                        facoltativo: lettura automatica delle bollette (senza, le bollette si archiviano e si compilano a mano)
 # Variabili (stessa pagina, scheda Variables):
 #   APP_URL       obbligatoria: indirizzo pubblico, es. https://foodcost.example.it
@@ -131,6 +132,8 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SMTP_HOST: ${{ vars.SMTP_HOST || 'smtps.aruba.it' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DISH_AI_MODEL: ${{ vars.DISH_AI_MODEL }}
           BILL_AI_MODEL: ${{ vars.BILL_AI_MODEL }}
         run: |
           php -r '
@@ -165,6 +168,10 @@ jobs:
               $e["ANTHROPIC_API_KEY"] = getenv("ANTHROPIC_API_KEY");
               if (getenv("BILL_AI_MODEL")) $e["BILL_AI_MODEL"] = getenv("BILL_AI_MODEL");
             }
+            if (getenv("OPENAI_API_KEY")) {
+              $e["OPENAI_API_KEY"] = getenv("OPENAI_API_KEY");
+              if (getenv("DISH_AI_MODEL")) $e["DISH_AI_MODEL"] = getenv("DISH_AI_MODEL");
+            }
             $out = "# Creato dalla pubblicazione automatica: non modificare (si rigenera a ogni push).\n";
             foreach ($e as $k => $v) $out .= "$k=" . $q($v) . "\n";
             file_put_contents(".env", $out);
@@ -195,6 +202,7 @@ jobs:
             storage/app/imports/**
             storage/app/outbox/**
             storage/app/bills/**
+            storage/app/photos/**
             storage/framework/cache/data/**
             storage/framework/views/*.php
             bootstrap/cache/*.php

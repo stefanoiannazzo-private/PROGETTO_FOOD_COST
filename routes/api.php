@@ -198,6 +198,10 @@ Route::get('/recipe-templates/proposals', [RecipeTemplateController::class, 'pro
 Route::post('/recipe-templates/propose', [RecipeTemplateController::class, 'propose']);
 Route::post('/recipe-templates/slots/{id}', [RecipeTemplateController::class, 'resolveSlot']);
 Route::get('/recipe-templates/{id}', [RecipeTemplateController::class, 'show']);
+Route::get('/recipe-templates/{id}/photo', [RecipeTemplateController::class, 'photo']); // NUOVO (D51)
+Route::get('/recipes/{id}/photo', [RecipeTemplateController::class, 'recipePhoto']);
+Route::post('/recipes/{id}/photo', [RecipeTemplateController::class, 'recipePhotoUpload']);
+Route::delete('/recipes/{id}/photo', [RecipeTemplateController::class, 'recipePhotoDelete']);
 Route::post('/recipe-templates/{id}/use', [RecipeTemplateController::class, 'use']);
 Route::get('/recipes', [RecipeController::class, 'index']);
 Route::get('/recipes/categories', [RecipeController::class, 'categories']);
@@ -304,6 +308,10 @@ Route::prefix('platform')->group(function () {
     Route::get('/recipe-templates', [RecipeTemplateController::class, 'adminIndex']); // NUOVO (D50)
     Route::get('/recipe-templates/{id}', [RecipeTemplateController::class, 'adminShow']);
     Route::put('/recipe-templates/{id}', [RecipeTemplateController::class, 'adminUpdate']);
+    Route::post('/recipe-templates/{id}/photo', [RecipeTemplateController::class, 'adminPhotoUpload']); // NUOVO (D51)
+    Route::post('/recipe-templates/{id}/photo/generate', [RecipeTemplateController::class, 'adminPhotoGenerate']);
+    Route::post('/recipe-templates/{id}/photo/accept', [RecipeTemplateController::class, 'adminPhotoAccept']);
+    Route::delete('/recipe-templates/{id}/photo', [RecipeTemplateController::class, 'adminPhotoDelete']);
     Route::get('/ingredients', [PlatformController::class, 'ingredients']);
     Route::get('/suppliers', [PlatformController::class, 'suppliers']);
     Route::get('/price-stats', [PlatformController::class, 'priceStats']);
