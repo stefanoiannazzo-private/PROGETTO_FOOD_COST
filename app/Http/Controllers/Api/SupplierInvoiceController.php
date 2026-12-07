@@ -319,7 +319,8 @@ final class SupplierInvoiceController extends Controller
                     continue;
                 }
                 // NUOVO: per il materiale non alimentare (categoria «Materiale di consumo», «Combustibili»…) il peso non serve
-                if (! $auto && $d['action'] === 'new' && $mode === 'conf' && $unit === 'pz' && empty($d['pieceSize']) && ! \App\Support\NonFood::isCategory($cid, $d['category'] ?? null, $nfMap ??= \App\Support\NonFood::categoryMap($cid))) {
+                if (! $auto && $d['action'] === 'new' && $mode === 'conf' && $unit === 'pz' && empty($d['pieceSize']) && ! \App\Support\NonFood::isCategory($cid, $d['category'] ?? null, $nfMap ??= \App\Support\NonFood::categoryMap($cid))
+                    && ! \App\Support\Resale::isCategory($cid, $d['category'] ?? null, $rsMap ??= \App\Support\Resale::categoryMap($cid))) {
                     $fields["line{$n}.pieceSize"] = 'Indica quanto pesa o contiene un pezzo: senza, nelle ricette si potrà usare solo a pezzi.';
 
                     continue;
@@ -738,7 +739,7 @@ final class SupplierInvoiceController extends Controller
         }
 
         return ['cid' => $cid, 'products' => $products->keyBy('id'), 'byName' => $byName, 'bySupplier' => $bySupplier, 'last' => $last,
-            'maps' => [], 'cg' => new \App\Support\CategoryGuess($cid), 'nonFood' => \App\Support\NonFood::categoryMap($cid)];
+            'maps' => [], 'cg' => new \App\Support\CategoryGuess($cid), 'nonFood' => \App\Support\NonFood::categoryMap($cid), 'resale' => \App\Support\Resale::categoryMap($cid)];
     }
 
     /** Decisione automatica di una riga: ['decision' => riga per applyDecisions, 'held' => motivi (vuoto = sicura), …]. */
@@ -823,14 +824,15 @@ final class SupplierInvoiceController extends Controller
             $out['held'][] = $g['confidence'] === 'none' ? 'categoria non riconosciuta' : 'categoria incerta ('.$g['hint'].')';
             $out['codes'][] = 'category';
         }
-        $nonFood = \App\Support\NonFood::isCategory($c['cid'], $g['category'], $c['nonFood']);
-        if ($mode === 'conf' && $unit === 'pz' && ! $nonFood) {
+        $nonFood = \App\Support\NonFood::isCategory($c['cid'], $g['category'], $c['nonFood'])
+            || \App\Support\Resale::isCategory($c['cid'], $g['category'], $c['resale']); // rivendita: il peso non serve (R32)
+        if ($mode === 'conf' && $unit === 'pz') {
             $size = $l['pieceWeight'] ?? \App\Support\PackSize::fromName($l['description']);
             $f = $size ? ['g' => [1, 'g'], 'kg' => [1000, 'g'], 'ml' => [1, 'ml'], 'cl' => [10, 'ml'], 'l' => [1000, 'ml']][$size['unit']] ?? null : null;
             if ($f && (float) $size['qty'] > 0) {
                 $decision['pieceSize'] = Dec::of(str_replace(',', '.', (string) $size['qty']))->times($f[0])->toFixed();
                 $decision['pieceUnit'] = $f[1];
-            } else {
+            } elseif (! $nonFood) {
                 $out['held'][] = 'manca il peso del pezzo';
                 $out['codes'][] = 'weight';
             }

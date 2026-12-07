@@ -46,6 +46,8 @@ export interface IngredientFormValue {
   unitWeightKg: string | null
   /** NUOVO: eccezione «non alimentare» sul prodotto (null = come la categoria) */
   nonFood?: boolean | null
+  /** NUOVO (R32): eccezione «rivendita» sul prodotto (null = come la categoria) */
+  resale?: boolean | null
 }
 
 /* NUOVO — prodotti non alimentari: la categoria decide (riconosciuta dal nome finché il titolare non la imposta). */
@@ -59,6 +61,8 @@ export interface CategorySetting {
   count: number
   nonFood: boolean
   auto: boolean
+  /** NUOVO (R32) */
+  resale: boolean
 }
 export function useCategorySettings() {
   const q = useQuery({ queryKey: ['ingredients', 'category-settings'], queryFn: () => api.get<{ data: CategorySetting[] }>('/ingredients/category-settings'), staleTime: 60_000 })
@@ -68,7 +72,11 @@ export function useCategorySettings() {
     const k = category.trim().toLowerCase()
     return map.has(k) ? !!map.get(k) : guessNonFood(category)
   }
-  return { list, categoryNonFood, loading: q.isLoading }
+  const resaleSet = new Set(list.filter((c) => c.resale).map((c) => c.name.trim().toLowerCase()))
+  const categoryResale = (category: string) => resaleSet.has(category.trim().toLowerCase())
+  /** il peso del pezzo non serve: non alimentare o rivendita */
+  const noWeight = (v: { category: string; nonFood?: boolean | null; resale?: boolean | null }) => (v.nonFood ?? categoryNonFood(v.category)) || (v.resale ?? categoryResale(v.category))
+  return { list, categoryNonFood, categoryResale, noWeight, loading: q.isLoading }
 }
 
 export const emptyIngredient = (name = ''): IngredientFormValue => ({
@@ -86,6 +94,7 @@ export const emptyIngredient = (name = ''): IngredientFormValue => ({
   densityKgPerL: null,
   unitWeightKg: null,
   nonFood: null,
+  resale: null,
 })
 
 const dim = (u: string) => (['g', 'kg'].includes(u) ? 'mass' : ['ml', 'cl', 'l'].includes(u) ? 'volume' : 'count')
@@ -356,6 +365,8 @@ export function IngredientFields({
   const cats = useCategorySettings()
   const catNonFood = cats.categoryNonFood(v.category)
   const nonFood = v.nonFood ?? catNonFood
+  const catResale = cats.categoryResale(v.category)
+  const resale = v.resale ?? catResale
   const [usageTouched, setUsageTouched] = useState(!isNew)
   const needDensity = dim(v.packageUnit) !== dim(v.usageUnit) && [dim(v.packageUnit), dim(v.usageUnit)].includes('volume')
   const needUnitWeight = dim(v.packageUnit) !== dim(v.usageUnit) && [dim(v.packageUnit), dim(v.usageUnit)].includes('count') && v.mode !== 'pz'
@@ -392,7 +403,7 @@ export function IngredientFields({
           set(next)
         }}
       />
-      {v.mode === 'conf' ? <PackHelpers v={v} set={set} errors={errors} lockDimension={lockDimension} nonFood={nonFood} onUsage={(u) => !usageTouched && set({ usageUnit: u })} /> : null}
+      {v.mode === 'conf' ? <PackHelpers v={v} set={set} errors={errors} lockDimension={lockDimension} nonFood={nonFood || resale} onUsage={(u) => !usageTouched && set({ usageUnit: u })} /> : null}
       {!isNew && v.mode ? <div className="faint small">Se correggi la confezione, sotto ti proponiamo di correggerla anche nei prezzi già registrati (l’importo pagato resta uguale).</div> : null}
       <div className="grid-3">
         <Field label="Resa" htmlFor="ing-yield" hint="Facoltativa. Su 10 kg te ne restano 8 dopo la pulizia? Scrivi 80%" error={errors.edibleYieldPercent}>
@@ -409,6 +420,13 @@ export function IngredientFields({
             <input type="checkbox" checked={nonFood} onChange={(e) => set({ nonFood: e.target.checked === catNonFood ? null : e.target.checked })} />
             <span>
               Non alimentare <span className="faint">(legna, bicchieri, box…: non serve il peso{v.nonFood != null && v.category.trim() ? ', eccezione rispetto alla categoria' : ''})</span>
+            </span>
+          </label>
+          {/* NUOVO (R32) */}
+          <label className="row small nonfood-check" style={{ gap: 6, marginTop: 4, cursor: 'pointer' }}>
+            <input type="checkbox" checked={resale} onChange={(e) => set({ resale: e.target.checked === catResale ? null : e.target.checked })} />
+            <span>
+              Prodotto di rivendita <span className="faint">(si vende così come arriva: gelati confezionati, bibite, cornetti…; non serve il peso{v.resale != null && v.category.trim() ? ', eccezione rispetto alla categoria' : ''})</span>
             </span>
           </label>
         </Field>
@@ -586,6 +604,7 @@ export function ingredientPayload(v: IngredientFormValue) {
     densityKgPerL: v.densityKgPerL,
     unitWeightKg: v.mode === 'pz' ? pieceKg : v.unitWeightKg,
     nonFood: v.nonFood ?? null,
+    resale: v.resale ?? null,
   }
 }
 
@@ -608,7 +627,7 @@ export function CreateIngredientDrawer({ initialName = '', onClose, onCreated }:
 
   const save = async () => {
     setError('')
-    const local = validateIngredient(v, v.nonFood ?? cats.categoryNonFood(v.category))
+    const local = validateIngredient(v, cats.noWeight(v))
     if (showPrice && !(Number(price.packagePrice) > 0)) local.packagePrice = 'Inserisci il prezzo (senza IVA).'
     setErrors(local)
     if (Object.keys(local).length) {

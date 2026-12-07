@@ -48,6 +48,8 @@ final class IngredientController extends Controller
             'unitWeightKg' => S::decOpt(['gt' => 0, 'label' => 'Il peso medio unitario']),
             // NUOVO: eccezione «non alimentare» sul singolo prodotto (null = come la categoria)
             'nonFood' => S::bool()->nullable()->optional(),
+            // NUOVO (R32): eccezione «rivendita» sul singolo prodotto (null = come la categoria)
+            'resale' => S::bool()->nullable()->optional(),
         ]);
     }
 
@@ -109,6 +111,8 @@ final class IngredientController extends Controller
             'review' => S::enum(['all', '1'])->default('all'),
             // NUOVO: completi / con qualcosa che manca (prezzo, categoria, peso del pezzo o avviso «Da completare»)
             'state' => S::enum(['all', 'ok', 'incomplete'])->default('all'),
+            // NUOVO (R32): tipo di prodotto
+            'kind' => S::enum(['all', 'ingredients', 'resale', 'nonfood'])->default('all'),
         ]));
         $cid = $ctx->companyId();
         $date = $q['date'] ?? Clock::today();
@@ -154,7 +158,21 @@ final class IngredientController extends Controller
             };
             $q['state'] === 'incomplete' ? $query->where($missing) : $query->whereNot($missing);
         }
+        if ($q['kind'] === 'resale') {
+            \App\Support\Resale::where($query, $cid);
+        } elseif ($q['kind'] === 'nonfood' || $q['kind'] === 'ingredients') {
+            $nf = NonFood::categories($cid) ?: ['__nessuna__'];
+            // COALESCE: con NULL il NOT di SQL escluderebbe anche gli ingredienti normali
+            $isNf = fn ($w) => $w->whereRaw('COALESCE(i.non_food, 0) = 1')->orWhere(fn ($x) => $x->whereNull('i.non_food')->whereNotNull('i.category')->whereIn('i.category', $nf));
+            if ($q['kind'] === 'nonfood') {
+                $query->where($isNf);
+            } else {
+                $query->whereNot($isNf);
+                \App\Support\Resale::where($query, $cid, 'i', false);
+            }
+        }
         $nfMap = NonFood::categoryMap($cid);
+        $rsMap = \App\Support\Resale::categoryMap($cid);
         $sortCol = self::SORTS[$q['sort'] ?? 'name'] ?? self::SORTS['name'];
         $total = (clone $query)->count();
         // come PostgreSQL: NULL in fondo in ordine crescente, in testa in ordine decrescente
@@ -166,13 +184,14 @@ final class IngredientController extends Controller
         }
         $rows = $query->orderBy('i.id')
             ->limit($q['pageSize'])->offset(($q['page'] - 1) * $q['pageSize'])
-            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food', 'i.favorite', 'i.review_notes',
+            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.package_content', 'i.package_unit', 'i.usage_unit', 'i.purchase_unit', 'i.edible_yield', 'i.archived_at', 'i.updated_at', 'i.unit_weight_kg', 'i.non_food', 'i.resale', 'i.favorite', 'i.review_notes',
                 'p.package_price', 'p.package_content as price_content', 'p.package_unit as price_unit', 'p.valid_from']);
 
         return [
-            'data' => $rows->map(function ($r) use ($showCosts, $cid, $nfMap) {
+            'data' => $rows->map(function ($r) use ($showCosts, $cid, $nfMap, $rsMap) {
                 $hasPrice = $r->package_price !== null;
                 $nonFood = NonFood::effective($r->non_food === null ? null : (bool) $r->non_food, NonFood::isCategory($cid, $r->category, $nfMap));
+                $resale = \App\Support\Resale::effective($r->resale === null ? null : (bool) $r->resale, \App\Support\Resale::isCategory($cid, $r->category, $rsMap));
 
                 return [
                     'id' => $r->id,
@@ -188,7 +207,8 @@ final class IngredientController extends Controller
                     'archived' => $r->archived_at !== null,
                     'updatedAt' => Clock::iso($r->updated_at),
                     'nonFood' => $nonFood,
-                    'needsWeight' => ! $nonFood && $r->package_unit === 'pz' && $r->unit_weight_kg === null,
+                    'resale' => $resale, // NUOVO (R32)
+                    'needsWeight' => ! $nonFood && ! $resale && $r->package_unit === 'pz' && $r->unit_weight_kg === null,
                     'favorite' => (bool) $r->favorite,
                     'lastPurchaseAt' => $r->valid_from, // NUOVO (D39): data dell'ultimo prezzo registrato
                     'review' => $r->review_notes ? (json_decode((string) $r->review_notes, true) ?: null) : null, // NUOVO (D48)
@@ -222,6 +242,7 @@ final class IngredientController extends Controller
         $ctx = $this->requireCompany($req, 'recipes.read');
         $cid = $ctx->companyId();
         $map = NonFood::categoryMap($cid);
+        $rs = \App\Support\Resale::categoryMap($cid);
         $counts = DB::table('ingredients')->where('company_id', $cid)->whereNull('archived_at')->whereNotNull('category')->groupBy('category')->pluck(DB::raw('COUNT(*)'), 'category');
         $names = [];
         foreach ($counts as $name => $n) {
@@ -232,7 +253,7 @@ final class IngredientController extends Controller
         }
         $out = [];
         foreach ($names as $k => $v) {
-            $out[] = [...$v, 'nonFood' => $map[$k]['nonFood'] ?? NonFood::guess($v['name']), 'auto' => $map[$k]['auto'] ?? true];
+            $out[] = [...$v, 'nonFood' => $map[$k]['nonFood'] ?? NonFood::guess($v['name']), 'auto' => $map[$k]['auto'] ?? true, 'resale' => isset($rs[$k])];
         }
         usort($out, fn ($a, $b) => strcasecmp($a['name'], $b['name']));
 
@@ -242,15 +263,18 @@ final class IngredientController extends Controller
     public function updateCategorySetting(Request $req): array
     {
         $ctx = $this->requireCompany($req, 'ingredients.manage');
-        $b = $this->parseBody($req, S::object(['name' => S::reqText('La categoria', 255), 'nonFood' => S::bool()]));
+        // NUOVO (R32): si imposta «non alimentare» e/o «rivendita»
+        $b = $this->parseBody($req, S::object(['name' => S::reqText('La categoria', 255), 'nonFood' => S::bool()->optional(), 'resale' => S::bool()->optional()]));
         $cid = $ctx->companyId();
         $row = DB::table('ingredient_categories')->where('company_id', $cid)->where('name', $b['name'])->first();
+        $set = array_filter(['non_food' => $b['nonFood'] ?? null, 'resale' => $b['resale'] ?? null], fn ($v) => $v !== null);
         if ($row) {
-            DB::table('ingredient_categories')->where('id', $row->id)->update(['non_food' => $b['nonFood'], 'updated_at' => Clock::now()]);
+            DB::table('ingredient_categories')->where('id', $row->id)->update([...$set, 'updated_at' => Clock::now()]);
         } else {
-            DB::table('ingredient_categories')->insert(['id' => (string) Str::uuid(), 'company_id' => $cid, 'name' => $b['name'], 'non_food' => $b['nonFood'], 'updated_at' => Clock::now()]);
+            DB::table('ingredient_categories')->insert([...$set, 'id' => (string) Str::uuid(), 'company_id' => $cid, 'name' => $b['name'],
+                'non_food' => $b['nonFood'] ?? NonFood::guess($b['name']), 'updated_at' => Clock::now()]);
         }
-        Audit::log($cid, $ctx->userId(), 'ingredient_category', null, 'non_food', ['category' => $b['name'], 'non_food' => $b['nonFood']]);
+        Audit::log($cid, $ctx->userId(), 'ingredient_category', null, isset($b['resale']) ? 'resale' : 'non_food', ['category' => $b['name'], ...$set]);
 
         return ['ok' => true];
     }
@@ -370,6 +394,8 @@ final class IngredientController extends Controller
             'densityKgPerL' => $i->density_kg_per_l,
             'unitWeightKg' => $i->unit_weight_kg,
             'nonFoodOverride' => $i->non_food === null ? null : (bool) $i->non_food,
+            'resaleOverride' => ($i->resale ?? null) === null ? null : (bool) $i->resale, // NUOVO (R32)
+            'categoryResale' => \App\Support\Resale::isCategory($cid, $i->category),
             'categoryNonFood' => NonFood::isCategory($cid, $i->category),
             'archived' => $i->archived_at !== null,
             'lockVersion' => (int) $i->lock_version,
@@ -425,6 +451,7 @@ final class IngredientController extends Controller
                 'density_kg_per_l' => $body['densityKgPerL'],
                 'unit_weight_kg' => $body['unitWeightKg'],
                 'non_food' => $body['nonFood'] ?? null,
+                'resale' => $body['resale'] ?? null,
                 'created_at' => Clock::now(),
                 'updated_at' => Clock::now(),
             ]);
@@ -491,6 +518,9 @@ final class IngredientController extends Controller
             ];
             if (array_key_exists('nonFood', $body)) {
                 $next['non_food'] = $body['nonFood'] === null ? null : ($body['nonFood'] ? 1 : 0);
+            }
+            if (array_key_exists('resale', $body)) { // NUOVO (R32)
+                $next['resale'] = $body['resale'] === null ? null : ($body['resale'] ? 1 : 0);
             }
             $before = [];
             foreach (array_keys($next) as $k) {
@@ -748,9 +778,13 @@ final class IngredientController extends Controller
             'ids' => S::array(S::uuid())->min(1)->max(500),
             'category' => S::optText(80),
             'supplier' => S::optText(160),
-        ])->refine(fn ($x) => ! empty($x['category']) || ! empty($x['supplier']), 'Indica la categoria o il fornitore da assegnare.'));
+            'resale' => S::bool()->optional(), // NUOVO (R32): «Segna come rivendita» / «Non è rivendita»
+        ])->refine(fn ($x) => ! empty($x['category']) || ! empty($x['supplier']) || isset($x['resale']), 'Indica la categoria o il fornitore da assegnare.'));
         $ids = DB::table('ingredients')->where('company_id', $cid)->whereIn('id', array_values(array_unique($b['ids'])))->pluck('id')->all();
         $set = array_filter(['category' => $b['category'] ?? null, 'supplier' => $b['supplier'] ?? null], fn ($v) => $v !== null && $v !== '');
+        if (isset($b['resale'])) {
+            $set['resale'] = $b['resale'] ? 1 : 0;
+        }
         if ($ids) {
             DB::table('ingredients')->whereIn('id', $ids)->update([...$set, 'updated_at' => Clock::now(), 'lock_version' => DB::raw('lock_version + 1')]);
             if (! empty($set['category'])) {

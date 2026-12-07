@@ -18,10 +18,10 @@ export function CategoriesDrawer({ onClose }: { onClose: () => void }) {
   const cats = useCategorySettings()
   const [busy, setBusy] = useState<string | null>(null)
   const editable = can('ingredients.manage')
-  const toggle = async (c: CategorySetting) => {
+  const toggle = async (c: CategorySetting, what: 'nonFood' | 'resale' = 'nonFood') => {
     setBusy(c.name)
     try {
-      await api.put('/ingredients/category-settings', { name: c.name, nonFood: !c.nonFood })
+      await api.put('/ingredients/category-settings', what === 'resale' ? { name: c.name, resale: !c.resale } : { name: c.name, nonFood: !c.nonFood })
       await qc.invalidateQueries({ queryKey: ['ingredients'] })
     } catch (e) {
       toast(errorMessage(e), 'err')
@@ -35,6 +35,9 @@ export function CategoriesDrawer({ onClose }: { onClose: () => void }) {
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>
           Segna come <strong>non alimentari</strong> le categorie di prodotti che non userai mai a peso nelle ricette (legna, bicchieri, box, detersivi…): per quei prodotti non ti chiederemo quanto pesa un pezzo, nemmeno nelle fatture XML e nelle importazioni. Restano utilizzabili a pezzi (es. il box nel «Calzone da asporto»).
+        </p>
+        <p className="small muted" style={{ margin: 0 }}>
+          Segna come <strong>rivendita</strong> le categorie di prodotti che vendi così come arrivano (gelati confezionati, bibite, cornetti surgelati…): non serve il peso del pezzo e i prodotti, anche quelli che arriveranno con le fatture, avranno l’etichetta «rivendita».
         </p>
         {cats.loading ? (
           <Skeleton rows={6} />
@@ -51,15 +54,21 @@ export function CategoriesDrawer({ onClose }: { onClose: () => void }) {
                     {c.auto && c.nonFood ? ' · riconosciuta dal nome' : ''}
                   </div>
                 </div>
-                <label className="switch-row">
-                  <input type="checkbox" role="switch" checked={c.nonFood} disabled={!editable || busy === c.name} onChange={() => void toggle(c)} />
-                  <span className="small">{c.nonFood ? 'Non alimentare' : 'Alimentare'}</span>
-                </label>
+                <div className="stack" style={{ gap: 4 }}>
+                  <label className="switch-row">
+                    <input type="checkbox" role="switch" checked={c.nonFood} disabled={!editable || busy === c.name} onChange={() => void toggle(c)} />
+                    <span className="small">{c.nonFood ? 'Non alimentare' : 'Alimentare'}</span>
+                  </label>
+                  <label className="switch-row">
+                    <input type="checkbox" role="switch" checked={c.resale} disabled={!editable || busy === c.name} onChange={() => void toggle(c, 'resale')} />
+                    <span className="small">Rivendita</span>
+                  </label>
+                </div>
               </li>
             ))}
           </ul>
         )}
-        {nonFood.length ? <p className="small faint" style={{ margin: 0 }}>Per un singolo prodotto diverso dalla sua categoria usa la casella «Non alimentare» nella sua scheda.</p> : null}
+        {nonFood.length || cats.list.some((c) => c.resale) ? <p className="small faint" style={{ margin: 0 }}>Per un singolo prodotto diverso dalla sua categoria usa le caselle «Non alimentare» e «Prodotto di rivendita» nella sua scheda.</p> : null}
       </div>
     </Drawer>
   )

@@ -33,6 +33,8 @@ interface Row {
   needsWeight?: boolean
   favorite?: boolean
   nonFood?: boolean
+  /** NUOVO (R32) */
+  resale?: boolean
   /** NUOVO (D48): dati da completare dopo l'importazione automatica delle fatture */
   review?: ReviewNote[] | null
   price: { status: 'ok' | 'zero' | 'missing'; packagePrice: string | null; validFrom: string | null; unitPrice: string | null; baseUnit: string } | null
@@ -111,6 +113,11 @@ export default function IngredientsPage() {
             </span>
           ) : null}
           {r.nonFood ? <span className="badge" title="Non alimentare: non serve il peso del pezzo">non alimentare</span> : null}
+          {r.resale ? (
+            <span className="badge info" title="Rivendita: si vende così come arriva, non serve il peso del pezzo">
+              rivendita
+            </span>
+          ) : null}
         </>
       ),
     },
@@ -176,7 +183,7 @@ export default function IngredientsPage() {
         <div className="alert warn" style={{ marginBottom: 12 }}>
           <Icon name="alert" />
           <div className="grow">
-            <strong>{String(query.data?.meta.missingWeight)} prodotti</strong> sono registrati a pezzi senza sapere quanto pesa o contiene un pezzo: nelle ricette si possono usare solo a pezzi, non a grammi o ml. Per legna, bicchieri, box e simili il peso non serve: segna la loro categoria come <strong>non alimentare</strong>.
+            <strong>{String(query.data?.meta.missingWeight)} prodotti</strong> sono registrati a pezzi senza sapere quanto pesa o contiene un pezzo: nelle ricette si possono usare solo a pezzi, non a grammi o ml. Per legna, bicchieri, box e simili il peso non serve: segna la loro categoria come <strong>non alimentare</strong>; per gelati confezionati, bibite e altri prodotti che vendi così come arrivano, come <strong>rivendita</strong>.
           </div>
           <button className="btn sm" onClick={() => setCategories(true)}>
             Categorie
@@ -255,6 +262,13 @@ export default function IngredientsPage() {
               <option value="incomplete">Manca qualcosa</option>
               <option value="flagged">Da completare (dalle fatture)</option>
             </select>
+            {/* NUOVO (R32): tipo di prodotto */}
+            <select className="input" value={state.filters.kind ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, kind: e.target.value } })} aria-label="Tipo di prodotto">
+              <option value="all">Tutti i tipi</option>
+              <option value="ingredients">Solo ingredienti</option>
+              <option value="resale">Solo rivendita</option>
+              <option value="nonfood">Solo non alimentari</option>
+            </select>
             <select className="input" value={state.filters.favorite ?? 'all'} onChange={(e) => update({ filters: { ...state.filters, favorite: e.target.value } })} aria-label="Preferiti">
               <option value="all">Preferiti e non</option>
               <option value="1">Solo preferiti</option>
@@ -286,7 +300,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   const [category, setCategory] = useState('')
   const [supplier, setSupplier] = useState('')
   const [busy, setBusy] = useState(false)
-  const save = async (body: { category?: string; supplier?: string }) => {
+  const save = async (body: { category?: string; supplier?: string; resale?: boolean }) => {
     setBusy(true)
     try {
       const r = await api.post<{ updated: number }>('/ingredients/bulk', { ids, ...body })
@@ -309,6 +323,12 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
       <input className="input" style={{ width: 200 }} value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Fornitore" aria-label="Fornitore da assegnare" />
       <button className="btn sm" disabled={busy || !supplier.trim()} onClick={() => void save({ supplier: supplier.trim() })}>
         Assegna fornitore
+      </button>
+      <button className="btn sm" disabled={busy} onClick={() => void save({ resale: true })}>
+        Segna come rivendita
+      </button>
+      <button className="btn sm" disabled={busy} onClick={() => void save({ resale: false })} title="Per i prodotti di una categoria di rivendita che invece usi come ingredienti">
+        Non è rivendita
       </button>
       <button className="btn sm ghost" onClick={onDone}>
         Deseleziona

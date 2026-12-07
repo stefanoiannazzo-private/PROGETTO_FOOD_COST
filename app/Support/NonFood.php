@@ -78,12 +78,15 @@ final class NonFood
         return $override ?? $categoryNonFood;
     }
 
-    /** Condizione SQL «ha bisogno del peso»: a pezzi, senza peso, e non è materiale non alimentare. */
+    /** Condizione SQL «ha bisogno del peso»: a pezzi, senza peso, non è materiale non alimentare né rivendita (R32). */
     public static function needsWeightWhere($query, string $companyId, string $alias = 'i'): void
     {
         $nf = self::categories($companyId);
+        $rs = Resale::categories($companyId) ?: ['__nessuna__'];
         $query->where("{$alias}.package_unit", 'pz')->whereNull("{$alias}.unit_weight_kg")
             ->where(fn ($w) => $w->where("{$alias}.non_food", 0)->orWhere(fn ($x) => $x->whereNull("{$alias}.non_food")
-                ->where(fn ($y) => $y->whereNull("{$alias}.category")->orWhereNotIn("{$alias}.category", $nf ?: ['__nessuna__']))));
+                ->where(fn ($y) => $y->whereNull("{$alias}.category")->orWhereNotIn("{$alias}.category", $nf ?: ['__nessuna__']))))
+            ->where(fn ($w) => $w->where("{$alias}.resale", 0)->orWhere(fn ($x) => $x->whereNull("{$alias}.resale")
+                ->where(fn ($y) => $y->whereNull("{$alias}.category")->orWhereNotIn("{$alias}.category", $rs))));
     }
 }

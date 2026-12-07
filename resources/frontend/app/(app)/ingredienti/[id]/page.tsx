@@ -43,6 +43,7 @@ interface Detail extends Omit<IngredientFormValue, 'code' | 'mode'> {
   archived: boolean
   lockVersion: number
   nonFoodOverride: boolean | null
+  resaleOverride?: boolean | null
   favorite?: boolean
   categoryNonFood: boolean
   priceVisible: boolean
@@ -91,6 +92,7 @@ export default function IngredientDetailPage() {
         densityKgPerL: d.densityKgPerL,
         unitWeightKg: d.unitWeightKg,
         nonFood: d.nonFoodOverride,
+        resale: d.resaleOverride ?? null,
       })
     }
   }, [q.data])
@@ -169,7 +171,7 @@ export default function IngredientDetailPage() {
   const qn = (x: string | number | null) => String(Number(x)).replace('.', ',')
 
   const save = async () => {
-    const local = validateIngredient(v, v.nonFood ?? cats.categoryNonFood(v.category))
+    const local = validateIngredient(v, cats.noWeight(v))
     if (convMissing === 'density') local.densityKgPerL = 'Serve per convertire i prezzi già registrati (per l’acqua 1).'
     if (convMissing === 'piece') local.unitWeightKg = 'Serve per convertire i prezzi già registrati.'
     setErrors(local)
