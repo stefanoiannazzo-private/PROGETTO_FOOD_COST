@@ -60,6 +60,14 @@ final class Modules
             'api' => ['menus'],
             'pages' => ['/menu-degustazione'],
         ],
+        // NUOVO (D49): magazzino con carichi dalle fatture, scarichi dalle vendite e inventari
+        'stock' => [
+            'label' => 'Magazzino',
+            'description' => 'Giacenze e valore del magazzino: carichi dalle fatture, scarichi dalle comande o dalle vendite (a mano o dal file della cassa), sprechi, inventari dal telefono e differenze.',
+            'requires' => ['food_cost'],
+            'api' => ['stock'],
+            'pages' => ['/magazzino'],
+        ],
         // NUOVO (D41): Ricetta Quadra dentro Claude, ChatGPT e le altre app compatibili MCP
         'assistant' => [
             'label' => 'Assistente AI',

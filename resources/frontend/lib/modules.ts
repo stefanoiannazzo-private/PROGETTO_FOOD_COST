@@ -11,10 +11,11 @@ export const PAGE_MODULES: Record<string, string[]> = {
   sales: ['/statistiche'],
   agenda: ['/agenda', '/clienti'],
   menus: ['/menu-degustazione'],
+  stock: ['/magazzino'],
   assistant: [],
 }
 
-export const MODULE_LABELS: Record<string, string> = { food_cost: 'Food cost', profitability: 'Redditività', orders: 'Ordini e tavoli', sales: 'Statistiche vendite', agenda: 'Agenda', menus: 'Menu degustazione', assistant: 'Assistente AI' }
+export const MODULE_LABELS: Record<string, string> = { food_cost: 'Food cost', profitability: 'Redditività', orders: 'Ordini e tavoli', sales: 'Statistiche vendite', agenda: 'Agenda', menus: 'Menu degustazione', stock: 'Magazzino', assistant: 'Assistente AI' }
 
 export function moduleForPath(path: string): string | null {
   if (path === '/') return 'food_cost' // la dashboard riassume ricette e costi

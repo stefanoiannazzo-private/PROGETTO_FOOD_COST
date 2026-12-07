@@ -33,6 +33,7 @@ const NAV: Array<{ href: string; label: string; icon: string; perm?: string; adm
   // NUOVO (D45): menu degustazione (feste, tavolate, catering, spesa a persona)
   { href: '/menu-degustazione', label: 'Menu degustazione', icon: 'utensils', perm: 'recipes.read' },
   { href: '/ingredienti', label: 'Ingredienti', icon: 'box', perm: 'recipes.read' },
+  { href: '/magazzino', label: 'Magazzino', icon: 'warehouse', perm: 'ingredients.manage' },
   { href: '/strumenti', label: 'Strumenti', icon: 'tool', perm: 'recipes.read' },
   { href: '/utenze', label: 'Utenze', icon: 'bolt', perm: 'tariffs.read' },
   { href: '/dipendenti', label: 'Dipendenti', icon: 'users', perm: 'employees.read' },

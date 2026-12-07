@@ -249,7 +249,7 @@ final class Costing
         return $out;
     }
 
-    private static function loadIngredients(string $companyId, array $ids, string $date): array
+    public static function loadIngredients(string $companyId, array $ids, string $date): array
     {
         $map = [];
         if (! $ids) {

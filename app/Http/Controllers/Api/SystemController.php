@@ -33,6 +33,9 @@ final class SystemController extends Controller
         @ignore_user_abort(true);
         Jobs::maybeScheduleCleanup();
         \App\Services\EInvoices\Connections::enqueueDue(); // NUOVO (D47): fatture dai provider, una lettura l'ora
+        foreach (\Illuminate\Support\Facades\DB::table('stock_settings')->whereNotNull('started_at')->pluck('company_id') as $sc) {
+            \App\Services\Stock::syncOrdersSafe((string) $sc); // NUOVO (D49): comande non ancora scaricate
+        }
         $done = Jobs::runPending(null, 50);
         // sessioni e token scaduti
         DB::table('sessions')->where('expires_at', '<', now('UTC')->format('Y-m-d H:i:s.v'))->delete();

@@ -231,6 +231,25 @@ Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index']);
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'upload']);
 Route::post('/supplier-invoices/quick/plan', [SupplierInvoiceController::class, 'quickPlan']); // NUOVO (D46)
 Route::post('/supplier-invoices/quick/apply', [SupplierInvoiceController::class, 'quickApply']);
+// NUOVO (D49): magazzino
+Route::get('/stock/summary', [\App\Http\Controllers\Api\StockController::class, 'summary']);
+Route::put('/stock/min/{id}', [\App\Http\Controllers\Api\StockController::class, 'minStock']);
+Route::get('/stock/movements', [\App\Http\Controllers\Api\StockController::class, 'movements']);
+Route::post('/stock/movements', [\App\Http\Controllers\Api\StockController::class, 'addMovement']);
+Route::delete('/stock/movements/{id}', [\App\Http\Controllers\Api\StockController::class, 'deleteMovement']);
+Route::get('/stock/counts', [\App\Http\Controllers\Api\StockController::class, 'counts']);
+Route::post('/stock/counts', [\App\Http\Controllers\Api\StockController::class, 'openCount']);
+Route::get('/stock/counts/{id}', [\App\Http\Controllers\Api\StockController::class, 'showCount']);
+Route::put('/stock/counts/{id}/lines', [\App\Http\Controllers\Api\StockController::class, 'setCountLine']);
+Route::post('/stock/counts/{id}/close', [\App\Http\Controllers\Api\StockController::class, 'closeCount']);
+Route::delete('/stock/counts/{id}', [\App\Http\Controllers\Api\StockController::class, 'deleteCount']);
+Route::get('/stock/differences', [\App\Http\Controllers\Api\StockController::class, 'differences']);
+Route::get('/stock/sellables', [\App\Http\Controllers\Api\StockController::class, 'sellables']);
+Route::get('/stock/sales', [\App\Http\Controllers\Api\StockController::class, 'sales']);
+Route::post('/stock/sales', [\App\Http\Controllers\Api\StockController::class, 'addSales']);
+Route::delete('/stock/sales/{id}', [\App\Http\Controllers\Api\StockController::class, 'deleteSale']);
+Route::get('/stock/sales/template', [\App\Http\Controllers\Api\StockController::class, 'salesTemplate']);
+Route::post('/stock/sales/import', [\App\Http\Controllers\Api\StockController::class, 'importSales']);
 // NUOVO (D47): ricezione automatica dai provider di fatturazione elettronica (prima di /{id})
 Route::get('/supplier-invoices/connections', [\App\Http\Controllers\Api\EInvoiceController::class, 'index']);
 Route::post('/supplier-invoices/connections/fic/authorize', [\App\Http\Controllers\Api\EInvoiceController::class, 'ficAuthorize']);

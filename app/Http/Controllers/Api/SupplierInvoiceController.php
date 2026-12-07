@@ -244,6 +244,7 @@ final class SupplierInvoiceController extends Controller
             $partial = $inv->status === 'partial';
             $auto = $phase === 'auto';
             $flagged = [];
+            $stockIns = []; // NUOVO (D49): carichi di magazzino
             if (! ($inv->status === 'draft' && $phase !== 'held') && ! ($partial && $phase !== 'quick' && ! $auto)) {
                 throw AppError::conflict('already_applied', 'Questa fattura è già stata importata.');
             }
@@ -405,6 +406,12 @@ final class SupplierInvoiceController extends Controller
                         $flagged[$ingId][$f['code']] = $f['text'];
                     }
                 }
+                // NUOVO (D49): carico di magazzino (anche gli omaggi entrano in magazzino)
+                $lq = Dec::of((string) ($l['quantity'] ?? '1'));
+                if ($lq->gt(0) && $content) {
+                    $stockIns[] = ['ingredientId' => $ingId, 'qty' => $lq->times(Dec::of((string) $content))->toFixed(), 'unit' => (string) $unit, 'n' => $n,
+                        'price' => $free ? '0' : Dec::of($l['netUnitPrice'])->times($lq)->toFixed()];
+                }
                 if ($free) {
                     // creato (o già creato da un'altra riga) senza prezzo: lo segnala il riepilogo e il filtro «Senza prezzo»
                     if (! DB::table('ingredient_prices')->where('ingredient_id', $ingId)->exists() && ! in_array($ingId, $paidNow, true)) {
@@ -450,6 +457,7 @@ final class SupplierInvoiceController extends Controller
             foreach ($flagged as $fid => $codes) {
                 self::addReviewNotes($fid, $codes, $source);
             }
+            \App\Services\Stock::invoiceLoads($cid, $inv, $stockIns, $ctx->userId()); // NUOVO (D49)
             $summary = ['created' => $created, 'prices' => $prices, 'ignored' => $ignored, 'skipped' => count($skipped), 'skippedLines' => array_slice($skipped, 0, 20),
                 'withoutPrice' => array_values(array_filter($withoutPrice))];
             // NUOVO (D46): le righe in sospeso confermate dopo si sommano al riepilogo dell'importazione rapida

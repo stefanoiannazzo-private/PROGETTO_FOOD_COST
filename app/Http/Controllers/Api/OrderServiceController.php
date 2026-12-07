@@ -247,6 +247,7 @@ class OrderServiceController extends Controller
         });
         Audit::log($cid, $waiter, 'table_session', $this->uuid($id), 'order_sent', ['lines' => count($b['items'])]);
 
+        \App\Services\Stock::syncOrdersSafe($cid); // NUOVO (D49): scarico di magazzino all'invio in cucina
         return $this->sessionPayload($cid, $this->uuid($id));
     }
 
@@ -270,6 +271,7 @@ class OrderServiceController extends Controller
         });
         Audit::log($cid, $waiter, 'table_session', $this->uuid($id), 'course_released', ['course' => $course]);
 
+        \App\Services\Stock::syncOrdersSafe($cid); // NUOVO (D49): scarico di magazzino all'invio in cucina
         return $this->sessionPayload($cid, $this->uuid($id));
     }
 
@@ -291,6 +293,7 @@ class OrderServiceController extends Controller
         DB::table('order_items')->where('id', $itemId)->update(['status' => 'cancelled', 'cancelled_at' => Clock::now()]);
         Audit::log($ctx->companyId(), $waiter, 'order_item', $itemId, 'cancelled', ['name' => $it->name, 'was' => $it->status]);
 
+        \App\Services\Stock::syncOrdersSafe($ctx->companyId()); // NUOVO (D49): scarico di magazzino all'invio in cucina
         return $this->sessionPayload($ctx->companyId(), $it->session_id);
     }
 
