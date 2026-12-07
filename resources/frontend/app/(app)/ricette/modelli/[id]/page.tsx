@@ -27,7 +27,7 @@ interface Detail {
   workMinutes: string
   difficulty: string
   items: Array<{ key: string; name: string; category: string | null; quantity: string; unit: string; optional: boolean; match: { id: string; name: string } | null }>
-  phases: Array<{ name: string; minutes: string; waiting: boolean; description: string | null; role: string | null; equipment: string | null }>
+  phases: Array<{ name: string; minutes: string; waiting: boolean; description: string | null; role: string | null; equipment: string | null; equipments?: Array<[string, string]> }>
 }
 
 /** Anteprima del video: YouTube si incorpora, Instagram e TikTok si aprono in una nuova scheda. */
@@ -173,7 +173,7 @@ export default function TemplateDetailPage() {
                     <div>
                       {n + 1}. {p.name}
                     </div>
-                    <div className="small faint">{[p.waiting ? 'attesa' : p.role, p.equipment].filter(Boolean).join(' · ')}</div>
+                    <div className="small faint">{[p.waiting ? 'attesa' : p.role, ...(p.equipments?.length ? p.equipments.map((e) => e[0]) : [p.equipment])].filter(Boolean).join(' · ')}</div>
                     {p.description ? <div className="small muted">{p.description}</div> : null}
                   </div>
                   <div className="mlist-num">

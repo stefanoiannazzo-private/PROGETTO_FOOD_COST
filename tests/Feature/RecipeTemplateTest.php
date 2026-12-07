@@ -190,4 +190,26 @@ class RecipeTemplateTest extends TestCase
         $this->addMember($other, $this->createUser('b@tpl.test', 'B'), 'admin');
         $this->assertSame(404, $this->loginAs('b@tpl.test')->get("/api/recipes/{$rid}/photo")->status);
     }
+
+    public function test_ricettario_del_titolare(): void
+    {
+        // le 100 schede del ricettario sono caricate; i nostri modelli con lo stesso titolo sono nascosti
+        $this->assertSame(100, DB::table('recipe_templates')->where('slug', 'like', 'rq-%')->where('status', 'published')->count());
+        $lasagne = DB::table('recipe_templates')->where('title', 'Lasagne alla bolognese')->pluck('status', 'slug')->all();
+        $this->assertSame('hidden', $lasagne['lasagne-bolognese']);
+        $this->assertSame('published', $lasagne['rq-lasagne-alla-bolognese']);
+        $titles = collect($this->ok($this->a->get('/api/recipe-templates?sort=name'))['data'])->pluck('title');
+        $this->assertSame(1, $titles->filter(fn ($t) => $t === 'Lasagne alla bolognese')->count());
+
+        // una fase con due strumenti: entrambi abbinati agli strumenti del locale
+        $multi = DB::table('recipe_templates')->where('slug', 'like', 'rq-%')->get()->first(fn ($t) => collect(json_decode($t->body, true)['phases'])->contains(fn ($p) => count($p['equipments'] ?? []) > 1));
+        $this->assertNotNull($multi);
+        $phase = collect(json_decode($multi->body, true)['phases'])->first(fn ($p) => count($p['equipments']) > 1);
+        foreach ($phase['equipments'] as [$type]) {
+            $this->ok($this->a->post('/api/equipment', ['name' => ucfirst($type), 'powerType' => 'electric', 'electricPowerKw' => '2']));
+        }
+        $r = $this->ok($this->a->post("/api/recipe-templates/{$multi->id}/use", []));
+        $rec = $this->ok($this->a->get("/api/recipes/{$r['id']}"));
+        $this->assertGreaterThanOrEqual(count($phase['equipments']), count($rec['revision']['equipmentUses']));
+    }
 }

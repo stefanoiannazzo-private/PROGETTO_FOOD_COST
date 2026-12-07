@@ -27,7 +27,7 @@ final class RecipeTemplates
 
     public const SEGMENTS = ['ristorante' => 'Trattoria e ristorante', 'pizzeria' => 'Pizzeria', 'bar' => 'Bar e caffetteria'];
 
-    private const STOP = ['di', 'del', 'della', 'dello', 'dei', 'degli', 'delle', 'da', 'per', 'in', 'al', 'alla', 'allo', 'ai', 'alle', 'con', 'e', 'o', 'a', 'il', 'la', 'lo', 'le', 'gli', 'un', 'una', 'sott', 'olio', 'fresco', 'fresca', 'freschi', 'fresche', 'intero', 'acqua', 'cottura', 'frittura', 'fino', 'fine', 'grosso', 'macinato', 'dop', 'igp', 'cat', 'per', 'tipo'];
+    private const STOP = ['di', 'del', 'della', 'dello', 'dei', 'degli', 'delle', 'da', 'per', 'in', 'al', 'alla', 'allo', 'ai', 'alle', 'con', 'e', 'o', 'a', 'il', 'la', 'lo', 'le', 'gli', 'un', 'una', 'sott', 'olio', 'fresco', 'fresca', 'freschi', 'fresche', 'intero', 'acqua', 'cottura', 'frittura', 'fino', 'fine', 'grosso', 'dop', 'igp', 'cat', 'per', 'tipo'];
 
     /** parole comuni intere: non valgono come abbreviazione di parole più lunghe (pepe ≠ peperoni, vino ≠ vinaccia) */
     private const WHOLE = ['pepe', 'sale', 'pane', 'riso', 'vino', 'olio', 'uova', 'uovo', 'latte', 'burro', 'miele', 'pera', 'mela', 'noce', 'fico', 'pasta', 'carne', 'pesce', 'pollo', 'farina', 'panna', 'salsa', 'grana', 'grani', 'acqua', 'aceto', 'zucca', 'cotto', 'crudo', 'rosso', 'bianco', 'nero', 'nere', 'verde'];
@@ -45,6 +45,14 @@ final class RecipeTemplates
         'frigorifero' => ['frigo', 'cella', 'armadio frigo'],
         'piastra' => ['piastr', 'griglia', 'fry top', 'frytop', 'grill'],
         'affettatrice' => ['affettat'],
+        'cuocipasta' => ['cuocipasta', 'cuoci pasta', 'cuocipast'],
+        'vaporiera' => ['vapor', 'combinat'],
+        'frullatore' => ['frull', 'mixer', 'blender'],
+        'frullatore a immersione' => ['immersione', 'minipimer', 'frull', 'mixer'],
+        'tritatutto' => ['trita', 'cutter'],
+        'microonde' => ['microonde', 'micro onde'],
+        'bollitore' => ['bollit'],
+        'macchina da caffè' => ['caff', 'espresso'],
     ];
 
     /* ------------------------------------------------------------------ contenuto iniziale */
@@ -65,6 +73,40 @@ final class RecipeTemplates
                 'created_at' => Clock::now(), 'updated_at' => Clock::now(),
             ]);
             $n++;
+        }
+
+        return $n + self::seedJson();
+    }
+
+    /**
+     * Ricettari in database/data/*.json (es. le 100 schede scritte dal titolare): già nel formato del modello.
+     * Solo aggiunte per slug; se un nostro modello iniziale ha lo stesso titolo, viene nascosto (vale la versione del ricettario).
+     */
+    public static function seedJson(): int
+    {
+        $have = array_flip(DB::table('recipe_templates')->whereNotNull('slug')->pluck('slug')->all());
+        $n = 0;
+        foreach (glob(database_path('data/ricettario_*.json')) ?: [] as $file) {
+            foreach (json_decode((string) file_get_contents($file), true) ?: [] as $r) {
+                if (isset($have[$r['slug']])) {
+                    continue;
+                }
+                $items = array_map(fn ($i) => [...$i, 'key' => self::key($i['name'])], $r['items']);
+                DB::table('recipe_templates')->insert([
+                    'id' => (string) Str::uuid(), 'slug' => $r['slug'], 'title' => $r['title'], 'course' => $r['course'], 'segment' => $r['segment'] ?? 'ristorante',
+                    'description' => $r['description'], 'portions' => $r['portions'], 'status' => 'published', 'published_at' => Clock::now(),
+                    'body' => json_encode(['items' => $items, 'phases' => $r['phases']], JSON_UNESCAPED_UNICODE),
+                    'created_at' => Clock::now(), 'updated_at' => Clock::now(),
+                ]);
+                $have[$r['slug']] = true;
+                $n++;
+                // il nostro modello iniziale con lo stesso titolo lascia il posto a quello del ricettario
+                foreach (DB::table('recipe_templates')->where('status', 'published')->whereNotNull('slug')->where('slug', 'not like', 'rq-%')->get(['id', 'title']) as $old) {
+                    if (self::key($old->title) === self::key($r['title'])) {
+                        DB::table('recipe_templates')->where('id', $old->id)->update(['status' => 'hidden', 'updated_at' => Clock::now()]);
+                    }
+                }
+            }
         }
 
         return $n;
@@ -161,6 +203,27 @@ final class RecipeTemplates
         };
     }
 
+    /** @var array{0:string,1:array<string,list<string>>}|null */
+    private static ?array $idxCache = null;
+
+    /** Indice prefisso (3 lettere) → prodotti, ricostruito quando cambia l'insieme dei prodotti. */
+    private static function index(array $products): array
+    {
+        $sig = count($products).'|'.array_key_first($products).'|'.array_key_last($products);
+        if (self::$idxCache && self::$idxCache[0] === $sig) {
+            return self::$idxCache[1];
+        }
+        $idx = [];
+        foreach ($products as $id => $p) {
+            foreach ($p['words'] as $w) {
+                $idx[substr($w, 0, 3)][] = (string) $id;
+            }
+        }
+        self::$idxCache = [$sig, $idx];
+
+        return $idx;
+    }
+
     /** Il prodotto del locale più adatto alla voce (o null). */
     public static function match(array $item, array $products, array $maps): ?array
     {
@@ -175,7 +238,16 @@ final class RecipeTemplates
         $phrases = array_map(fn ($k) => self::key($k), $item['keywords'] ?? []);
         $best = null;
         $bestScore = 0;
-        foreach ($products as $p) {
+        // solo i prodotti che condividono le prime 3 lettere di una parola (indice per locale)
+        $idx = self::index($products);
+        $cand = [];
+        foreach ([...$nameWords, ...array_merge(...array_map(fn ($k) => explode(' ', $k), $phrases ?: ['']))] as $w) {
+            foreach ($idx[substr($w, 0, 3)] ?? [] as $id) {
+                $cand[$id] = true;
+            }
+        }
+        foreach (array_keys($cand) as $cid) {
+            $p = $products[$cid];
             if (! self::compatible($item, $p)) {
                 continue;
             }
@@ -378,13 +450,14 @@ final class RecipeTemplates
         foreach ($b['phases'] as $n => $p) {
             $key = 'p'.($n + 1);
             $notes = [];
-            if ($p['equipment']) {
-                $eq = self::pickEquipment($p['equipment'], $equipment);
+            $eqList = $p['equipments'] ?? ($p['equipment'] ? [[$p['equipment'], $p['equipmentMinutes']]] : []);
+            foreach ($eqList as [$type, $mins]) {
+                $eq = self::pickEquipment($type, $equipment);
                 if ($eq) {
-                    $uses[] = ['phaseKey' => $key, 'equipmentId' => $eq, 'segment' => 'work', 'minutes' => self::scaleTime($p['equipmentMinutes'], $f, $p['equipment']), 'sharePercent' => '100', 'sources' => null,
+                    $uses[] = ['phaseKey' => $key, 'equipmentId' => $eq, 'segment' => 'work', 'minutes' => self::scaleTime($mins, $f, $type), 'sharePercent' => '100', 'sources' => null,
                         'measuredElectricKwh' => null, 'measuredGasQuantity' => null, 'measuredGasUnit' => null, 'note' => null];
                 } else {
-                    $notes[] = 'Strumento consigliato: '.$p['equipment'];
+                    $notes[] = 'Strumento consigliato: '.$type;
                 }
             }
             if ($p['role'] && ! $p['waiting']) {
@@ -437,7 +510,7 @@ final class RecipeTemplates
         if ($m === null || (float) $m <= 0) {
             return null;
         }
-        if ($what === 'attesa' || in_array($what, ['forno', 'forno pizza', 'frigorifero', 'abbattitore'], true) || abs($f - 1) < 0.001) {
+        if ($what === 'attesa' || in_array($what, ['forno', 'forno pizza', 'frigorifero', 'abbattitore', 'vaporiera', 'microonde'], true) || abs($f - 1) < 0.001) {
             return self::scale($m, 1);
         }
         $v = (float) $m * (0.4 + 0.6 * $f); // parte fissa (preparazione, pulizia) + parte proporzionale

@@ -23,7 +23,7 @@ interface Detail {
   videoUrl: string | null
   status: string
   items: Item[]
-  phases: Array<{ name: string; minutes: string; waiting: boolean; role: string | null; equipment: string | null }>
+  phases: Array<{ name: string; minutes: string; waiting: boolean; role: string | null; equipment: string | null; equipments?: Array<[string, string]> }>
   proposalNote: string | null
   reviewNote: string | null
   company: string | null
@@ -338,7 +338,7 @@ function EditDrawer({ id, courses, segments, onClose }: { id: string; courses: s
                 <div key={n}>
                   {n + 1}. {p.name} · {p.minutes} min{p.waiting ? ' · attesa' : ''}
                   {p.role ? ` · ${p.role}` : ''}
-                  {p.equipment ? ` · ${p.equipment}` : ''}
+                  {p.equipments?.length ? ` · ${p.equipments.map((e) => e[0]).join(', ')}` : p.equipment ? ` · ${p.equipment}` : ''}
                 </div>
               ))}
             </div>
