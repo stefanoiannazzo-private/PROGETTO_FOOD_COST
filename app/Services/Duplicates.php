@@ -99,7 +99,7 @@ final class Duplicates
                 unset($it);
                 // NUOVO (D48): stesso nome ma unità diverse (kg e pezzi): da verificare, mai proposto da unire in automatico
                 $mixed = count(array_unique(array_map(fn ($i) => $list[$i]['dim'], $idx))) > 1;
-                $out[] = ['key' => $sk.'|'.$items[0]['id'], 'keepId' => $items[0]['id'], 'sure' => $allSame && ! $mixed, 'items' => $items];
+                $out[] = ['key' => $sk.'|'.$items[0]['id'], 'keepId' => $items[0]['id'], 'sure' => $allSame && ! $mixed, 'mixed' => $mixed, 'items' => $items];
             }
         }
         usort($out, fn ($a, $b) => [$b['sure'], mb_strtolower($a['items'][0]['name'])] <=> [$a['sure'], mb_strtolower($b['items'][0]['name'])]);

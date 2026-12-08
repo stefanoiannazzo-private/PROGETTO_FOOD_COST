@@ -32,6 +32,8 @@ interface Group {
   keepId: string
   /** tutte con la stessa descrizione; altrimenti ci sono descrizioni solo simili da verificare */
   sure: boolean
+  /** NUOVO: prodotti con unità diverse (kg e pezzi): mai spuntati in automatico */
+  mixed?: boolean
   items: Item[]
 }
 
@@ -55,9 +57,10 @@ export function DuplicatesDrawer({ onClose }: { onClose: () => void }) {
   // si impostano i valori proposti solo per i gruppi e i prodotti nuovi
   useEffect(() => {
     setKeep((k) => ({ ...Object.fromEntries(groups.map((g) => [g.key, g.keepId])), ...k }))
-    // i gruppi con descrizioni solo simili non partono spuntati: vanno guardati
-    setOn((o) => ({ ...Object.fromEntries(groups.map((g) => [g.key, g.sure])), ...o }))
-    setSel((x) => ({ ...Object.fromEntries(groups.flatMap((g) => g.items.map((i) => [i.id, i.same && i.id !== g.keepId]))), ...x }))
+    // NUOVO (scelta del titolare): tutti i gruppi partono spuntati, anche quelli con descrizioni solo simili;
+    // il ristoratore toglie la spunta a quelli che non sono doppi. Fanno eccezione i gruppi con unità diverse (kg e pezzi).
+    setOn((o) => ({ ...Object.fromEntries(groups.map((g) => [g.key, !g.mixed])), ...o }))
+    setSel((x) => ({ ...Object.fromEntries(groups.flatMap((g) => g.items.map((i) => [i.id, i.id !== g.keepId && (!g.mixed || i.same)]))), ...x }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data])
 
@@ -78,7 +81,7 @@ export function DuplicatesDrawer({ onClose }: { onClose: () => void }) {
   const choose = (g: Group, id: string) => {
     setKeep({ ...keep, [g.key]: id })
     const k = g.items.find((i) => i.id === id)?.key
-    setSel({ ...sel, ...Object.fromEntries(g.items.map((i) => [i.id, i.id !== id && i.key === k])) })
+    setSel({ ...sel, ...Object.fromEntries(g.items.map((i) => [i.id, i.id !== id && (!g.mixed || i.key === k)])) })
   }
   const merge = async (list: Group[]) => {
     setBusy(true)
@@ -115,7 +118,7 @@ export function DuplicatesDrawer({ onClose }: { onClose: () => void }) {
     >
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>
-          Lo stesso articolo dello stesso fornitore scritto in modi diversi nelle fatture (es. «COSCE DI POLLO», «COSCE DI POLLO SV», «Coscia pollo»). Sono già spuntati i gruppi con la <strong>stessa descrizione</strong>; quelli con descrizioni solo <strong>simili</strong> (es. «ali di pollo» e «ALI DI POLLO bbq») spuntali tu dopo averli guardati. Chi lasci su «resta separato» in un gruppo spuntato non ti verrà più proposto; «Non sono doppi» li separa tutti. Scegli quale <strong>tenere</strong>: prezzi, ricette, menu e vendite degli altri passano a quello; gli altri vengono <strong>archiviati</strong>, non cancellati. Se nello stesso giorno entrambi hanno un prezzo, resta quello del prodotto tenuto.
+          Lo stesso articolo dello stesso fornitore scritto in modi diversi nelle fatture (es. «COSCE DI POLLO», «COSCE DI POLLO SV», «Coscia pollo»). Sono già <strong>tutti spuntati</strong>, anche quelli con descrizioni solo <strong>simili</strong> (es. «ali di pollo» e «ALI DI POLLO bbq»): togli la spunta ai gruppi o ai prodotti che <strong>non</strong> sono doppi. Restano da spuntare a mano solo i gruppi con <strong>unità diverse</strong> (es. uno al kg e uno a pezzi). Chi lasci su «resta separato» in un gruppo spuntato non ti verrà più proposto; «Non sono doppi» li separa tutti. Scegli quale <strong>tenere</strong>: prezzi, ricette, menu e vendite degli altri passano a quello; gli altri vengono <strong>archiviati</strong>, non cancellati. Se nello stesso giorno entrambi hanno un prezzo, resta quello del prodotto tenuto.
         </p>
         {q.isLoading ? (
           <Skeleton rows={6} />
@@ -129,7 +132,7 @@ export function DuplicatesDrawer({ onClose }: { onClose: () => void }) {
                   <input type="checkbox" checked={!!on[g.key]} onChange={(e) => setOn({ ...on, [g.key]: e.target.checked })} />
                   <strong>{g.items.length} prodotti</strong>
                   <span className="small faint">{g.items[0]?.supplier ?? 'senza fornitore'}</span>
-                  {g.sure ? <span className="badge ok">stessa descrizione</span> : <span className="badge warn">descrizioni simili: verifica</span>}
+                  {g.sure ? <span className="badge ok">stessa descrizione</span> : g.mixed ? <span className="badge err">unità diverse: verifica</span> : <span className="badge warn">descrizioni simili: verifica</span>}
                 </label>
                 <button className="btn sm ghost" onClick={() => void notDup(g)}>
                   Non sono doppi
