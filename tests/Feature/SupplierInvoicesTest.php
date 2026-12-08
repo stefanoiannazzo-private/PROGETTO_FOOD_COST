@@ -382,4 +382,40 @@ class SupplierInvoicesTest extends TestCase
         $this->assertSame(2, $this->ok($this->a->post('/api/ingredients/bulk', ['ids' => $two, 'category' => 'Banco frigo']))['updated']);
         $this->assertSame(2, \Illuminate\Support\Facades\DB::table('ingredients')->whereIn('id', $two)->where('category', 'Banco frigo')->count());
     }
+
+    /** NUOVO (D53) — fattura «Da controllare»: «Importa prezzi» forzato e «Scarta tutta la fattura». */
+    public function test_fattura_da_controllare_forza_o_scarta(): void
+    {
+        $DB = \Illuminate\Support\Facades\DB::class;
+        $mk = fn (string $num, string $prod) => $this->ok($this->upload([$num.'.xml' => self::xmlLines($num, '2026-11-20', [
+            ['B'.$num, $prod, '4', 'NR', '1.50', 0],              // nuovo, sicuro
+            ['X'.$num, 'ARTICOLO MISTERIOSO '.$num, '1', 'NR', '5', 0], // in sospeso (categoria e peso)
+        ])]))['created'][0];
+
+        // 1) forzato: la riga in sospeso, lasciata incompleta, entra con «Da completare»
+        $a = $mk('F/1', 'BURRATA 125 GR');
+        $this->ok($this->a->post('/api/supplier-invoices/quick/apply', ['ids' => [$a]]));
+        $this->assertSame('partial', $DB::table('supplier_invoices')->where('id', $a)->value('status'));
+        $this->assertSame(422, $this->a->post("/api/supplier-invoices/{$a}/confirm", ['lines' => [['n' => 2, 'action' => 'new', 'name' => 'Articolo misterioso F/1']]])->status);
+        $r = $this->ok($this->a->post("/api/supplier-invoices/{$a}/confirm", ['lines' => [['n' => 2, 'action' => 'new', 'name' => 'Articolo misterioso F/1']], 'force' => true]));
+        $this->assertSame('applied', $DB::table('supplier_invoices')->where('id', $a)->value('status'));
+        $art = $DB::table('ingredients')->where('company_id', $this->company)->where('name', 'like', 'Articolo%')->first();
+        $this->assertNotNull($art);
+        $this->assertNotEmpty(json_decode((string) $art->review_notes, true), 'segnato «Da completare»');
+        $this->assertNotEmpty($r['flagged']);
+
+        // 2) scarta tutta la fattura: via prezzi e prodotti nati da lei (archiviati), fattura eliminata
+        $b = $mk('F/2', 'STRACCIATELLA 250 GR');
+        $this->ok($this->a->post('/api/supplier-invoices/quick/apply', ['ids' => [$b]]));
+        $burrata = $DB::table('ingredients')->where('company_id', $this->company)->whereNull('archived_at')->where('name', 'Stracciatella 250 Gr')->value('id');
+        $this->assertNotNull($burrata);
+        $this->assertSame(1, $DB::table('ingredient_prices')->where('supplier_invoice_id', $b)->count());
+        $d = $this->ok($this->a->request('DELETE', "/api/supplier-invoices/{$b}"));
+        $this->assertSame([1, 1], [$d['prices'], $d['archived']]);
+        $this->assertNull($DB::table('supplier_invoices')->where('id', $b)->first());
+        $this->assertNotNull($DB::table('ingredients')->where('id', $burrata)->value('archived_at'));
+        $this->assertSame(0, $DB::table('ingredient_prices')->where('ingredient_id', $burrata)->count());
+        // la fattura si può ricaricare
+        $this->assertNotEmpty($this->ok($this->upload(['F/2.xml' => self::xmlLines('F/2', '2026-11-20', [['BF/2', 'STRACCIATELLA 250 GR', '4', 'NR', '1.50', 0]])]))['created']);
+    }
 }

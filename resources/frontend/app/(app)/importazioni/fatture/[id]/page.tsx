@@ -89,6 +89,8 @@ interface Summary {
   skippedLines?: string[]
   /** NUOVO (R28): prodotti creati da un omaggio, ancora senza prezzo */
   withoutPrice?: string[]
+  /** NUOVO (D53): prodotti importati con dati mancanti, «Da completare» */
+  flagged?: string[]
 }
 
 interface Choice {
@@ -213,11 +215,12 @@ export default function SupplierInvoicePage() {
           remember: c.remember,
         }
       })
-      const r = await api.post<Summary & { affectedRecipes: AffectedRecipe[] }>(`/supplier-invoices/${id}/confirm`, { lines })
+      // NUOVO (D53): import forzato — le righe incomplete entrano lo stesso, con il prodotto «Da completare»
+      const r = await api.post<Summary & { affectedRecipes: AffectedRecipe[] }>(`/supplier-invoices/${id}/confirm`, { lines, force: true })
       setDone(r)
       qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
       qc.invalidateQueries({ queryKey: ['ingredients'] })
-      toast(`Fattura importata: ${r.prices} prezzi registrati`)
+      toast(`Fattura importata: ${r.prices} prezzi registrati${r.flagged?.length ? ` · ${r.flagged.length} prodotti da completare` : ''}`)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setErrors(fieldErrors(e))
@@ -261,7 +264,7 @@ export default function SupplierInvoicePage() {
             <strong>
               {inv.lines.length === 1 ? '1 riga fermata' : `${inv.lines.length} righe fermate`} dall’importazione rapida
             </strong>{' '}
-            (le altre {Math.max(0, (inv.totalLines ?? inv.lines.length) - inv.lines.length)} sono già registrate). Controllale e conferma: finché non lo fai, queste righe non vengono salvate.
+            (le altre {Math.max(0, (inv.totalLines ?? inv.lines.length) - inv.lines.length)} sono già registrate). Controllale e premi «Importa prezzi»: quello che lasci incompleto viene importato lo stesso, con il prodotto segnato «Da completare». Oppure «Scarta tutta la fattura».
           </div>
         </div>
       ) : null}
@@ -275,6 +278,15 @@ export default function SupplierInvoicePage() {
                 {summary.skipped ? ` · ${summary.skipped} già presenti in quella data (non modificati)` : ''}.
               </div>
             </div>
+            {done?.flagged?.length ? (
+              <div className="alert warn" style={{ marginTop: 10 }}>
+                <Icon name="alert" />
+                <div>
+                  <strong>{done.flagged.length === 1 ? '1 prodotto importato con dati da completare' : `${done.flagged.length} prodotti importati con dati da completare`}</strong> (categoria, peso del pezzo, prezzo o unità).{' '}
+                  <Link href="/ingredienti?review=1">Completali in Ingredienti</Link>
+                </div>
+              </div>
+            ) : null}
             {summary.withoutPrice?.length ? (
               <div className="alert warn">
                 <Icon name="alert" />
@@ -494,11 +506,9 @@ export default function SupplierInvoicePage() {
               {counts.new ?? 0} nuovi · {counts.existing ?? 0} esistenti · {counts.ignore ?? 0} ignorate
             </span>
             <div className="row wrap">
-              {!partial ? (
-                <button className="btn ghost" onClick={() => setDiscard(true)} disabled={busy}>
-                  Scarta fattura
-                </button>
-              ) : null}
+              <button className="btn ghost" onClick={() => setDiscard(true)} disabled={busy}>
+                {partial ? 'Scarta tutta la fattura' : 'Scarta fattura'}
+              </button>
               <button className="btn primary" onClick={() => void confirm()} disabled={busy}>
                 {busy ? <span className="spinner" /> : <Icon name="check" />} Importa prezzi
               </button>
@@ -509,15 +519,26 @@ export default function SupplierInvoicePage() {
 
       {discard ? (
         <Confirm
-          title="Scartare questa fattura?"
-          message="Nessun prezzo viene registrato. Potrai ricaricarla in seguito."
-          confirmLabel="Scarta"
+          title={partial ? 'Scartare tutta la fattura?' : 'Scartare questa fattura?'}
+          message={
+            partial
+              ? `Vengono tolti anche i ${inv.summary?.prices ?? 0} prezzi già registrati da questa fattura e i carichi di magazzino; i ${inv.summary?.created ?? 0} prodotti creati da lei vengono archiviati, se non li usi in ricette o nel menu. Potrai ricaricarla in seguito.`
+              : 'Nessun prezzo viene registrato. Potrai ricaricarla in seguito.'
+          }
+          confirmLabel={partial ? 'Scarta tutta la fattura' : 'Scarta'}
           danger
           onCancel={() => setDiscard(false)}
           onConfirm={async () => {
-            await api.del(`/supplier-invoices/${id}`)
-            qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
-            router.push('/importazioni')
+            try {
+              const r = await api.del<{ prices?: number; archived?: number }>(`/supplier-invoices/${id}`)
+              if (partial) toast(`Fattura scartata: tolti ${r.prices ?? 0} prezzi, archiviati ${r.archived ?? 0} prodotti`)
+              qc.invalidateQueries({ queryKey: ['supplier-invoices'] })
+              qc.invalidateQueries({ queryKey: ['ingredients'] })
+              router.push('/importazioni')
+            } catch (e) {
+              toast(errorMessage(e), 'err')
+              setDiscard(false)
+            }
           }}
         />
       ) : null}

@@ -213,9 +213,45 @@ final class SupplierInvoiceController extends Controller
                 'pieceUnit' => S::enum(['g', 'ml'])->nullable()->optional(),
                 'remember' => S::bool()->default(true),
             ]))->max(2000),
+            'force' => S::bool()->default(false),
         ]));
+        if (! $body['force']) {
+            return $this->applyDecisions($ctx, $cid, $id, $body['lines'], 'full');
+        }
 
-        return $this->applyDecisions($ctx, $cid, $id, $body['lines'], 'full');
+        // NUOVO (D53) — «Importa prezzi» forzato: le righe scelte a mano valgono; quelle incomplete o non valide
+        // si importano come nell'importazione automatica, con il prodotto «Da completare».
+        try {
+            return $this->applyDecisions($ctx, $cid, $id, $body['lines'], 'full');
+        } catch (AppError $e) {
+            if ($e->errorCode !== 'validation_failed') {
+                throw $e;
+            }
+            $bad = [];
+            foreach (array_keys((array) (($e->details['fields'] ?? null) ?: [])) as $k) {
+                if (preg_match('/^line(\d+)\./', (string) $k, $m)) {
+                    $bad[(int) $m[1]] = true;
+                }
+            }
+        }
+        $plan = $this->plans($cid, [$id], true)[0] ?? throw AppError::notFound('Fattura');
+        $auto = [];
+        foreach ($plan['lines'] as $l) {
+            $auto[$l['decision']['n']] = self::autoDecision($l);
+        }
+        if ($plan['invoice']->status === 'partial') {
+            // solo le righe ancora in sospeso: le altre sono già importate
+            $auto = array_intersect_key($auto, array_flip(array_column(json_decode((string) $plan['invoice']->held_lines, true) ?: [], 'n')));
+        }
+        $merged = [];
+        foreach ($body['lines'] as $d) {
+            $merged[$d['n']] = ($bad === [] || isset($bad[$d['n']])) ? ($auto[$d['n']] ?? $d) : $d;
+        }
+        foreach ($auto as $n => $d) {
+            $merged[$n] ??= $d;
+        }
+
+        return $this->applyDecisions($ctx, $cid, $id, array_values($merged), 'auto');
     }
 
     /**
@@ -245,7 +281,7 @@ final class SupplierInvoiceController extends Controller
             $auto = $phase === 'auto';
             $flagged = [];
             $stockIns = []; // NUOVO (D49): carichi di magazzino
-            if (! ($inv->status === 'draft' && $phase !== 'held') && ! ($partial && $phase !== 'quick' && ! $auto)) {
+            if (! ($inv->status === 'draft' && $phase !== 'held') && ! ($partial && $phase !== 'quick')) {
                 throw AppError::conflict('already_applied', 'Questa fattura è già stata importata.');
             }
             $heldBefore = $partial ? array_column(json_decode((string) $inv->held_lines, true) ?: [], 'n') : null;
@@ -497,12 +533,53 @@ final class SupplierInvoiceController extends Controller
         $ctx = $this->requireCompany($req, ...self::PERMS);
         $id = $this->uuid($id);
         $inv = $this->find($ctx->companyId(), $id);
+        if ($inv->status === 'partial') {
+            return $this->discardPartial($ctx, $ctx->companyId(), $inv);
+        }
         if ($inv->status !== 'draft') {
             throw AppError::conflict('already_applied', 'Una fattura già importata non si può scartare: elimina eventualmente i singoli prezzi dal prodotto.');
         }
         DB::table('supplier_invoices')->where('id', $id)->delete();
 
         return ['ok' => true];
+    }
+
+    /**
+     * NUOVO (D53) — «Scarta tutta la fattura» per una fattura «Da controllare» (in parte già importata):
+     * toglie i prezzi registrati da questa fattura e i carichi di magazzino; i prodotti creati da questa fattura
+     * (nessun altro prezzo, mai usati in ricette o nel menu) vengono archiviati, non cancellati; poi la fattura sparisce.
+     */
+    private function discardPartial($ctx, string $cid, object $inv): array
+    {
+        $res = DB::transaction(function () use ($ctx, $cid, $inv) {
+            $prices = DB::table('ingredient_prices')->where('company_id', $cid)->where('supplier_invoice_id', $inv->id)->get(['id', 'ingredient_id']);
+            $touched = array_values(array_unique($prices->pluck('ingredient_id')->all()));
+            DB::table('ingredient_prices')->whereIn('id', $prices->pluck('id')->all())->delete();
+            // prodotti nati da questa fattura: creati dopo il suo caricamento, senza altri prezzi, mai usati
+            $archived = [];
+            foreach (DB::table('ingredients')->where('company_id', $cid)->whereIn('id', $touched)->whereNull('archived_at')->where('created_at', '>=', $inv->created_at)->get(['id']) as $ing) {
+                $used = DB::table('ingredient_prices')->where('ingredient_id', $ing->id)->exists()
+                    || DB::table('recipe_components')->where('ingredient_id', $ing->id)->exists()
+                    || DB::table('menu_items')->where('ingredient_id', $ing->id)->exists()
+                    || DB::table('stock_movements')->where('ingredient_id', $ing->id)->where(fn ($q) => $q->where('ref_type', '<>', 'supplier_invoice')->orWhere('ref_id', '<>', $inv->id))->exists();
+                if (! $used) {
+                    DB::table('ingredients')->where('id', $ing->id)->update(['archived_at' => Clock::now(), 'review_notes' => null, 'updated_at' => Clock::now()]);
+                    DB::table('invoice_line_maps')->where('company_id', $cid)->where('ingredient_id', $ing->id)->delete();
+                    $archived[] = $ing->id;
+                }
+            }
+            $moves = DB::table('stock_movements')->where('company_id', $cid)->where('ref_type', 'supplier_invoice')->where('ref_id', $inv->id)->delete();
+            DB::table('supplier_invoices')->where('id', $inv->id)->delete();
+            Audit::log($cid, $ctx->userId(), 'supplier_invoice', $inv->id, 'discarded', ['number' => $inv->number, 'supplier' => $inv->supplier_name,
+                'prices' => count($prices), 'archived' => count($archived), 'stock' => $moves]);
+
+            return ['prices' => count($prices), 'archived' => count($archived), 'touched' => array_values(array_diff($touched, $archived))];
+        });
+        if ($res['touched']) {
+            Costing::invalidate($cid, 'ingredients', $res['touched']);
+        }
+
+        return ['ok' => true, 'prices' => $res['prices'], 'archived' => $res['archived']];
     }
 
     /** XML originale, per archivio. */
@@ -626,26 +703,7 @@ final class SupplierInvoiceController extends Controller
         foreach ($self->plans($cid, $ids) as $p) {
             $decisions = [];
             foreach ($p['lines'] as $l) {
-                $d = $l['decision'];
-                $flags = [];
-                foreach ($l['codes'] as $i => $code) {
-                    $flags[] = ['code' => $code, 'text' => $l['held'][$i] ?? $code];
-                }
-                if (in_array('unit', $l['codes'], true) && isset($l['asNew'])) {
-                    // unità diversa da quella del prodotto: secondo prodotto con lo stesso nome, da rivedere tra i doppioni
-                    $d = [...$d, 'action' => 'new', 'name' => $l['asNew']['name'], 'category' => $l['asNew']['category'], 'forceNew' => true];
-                    unset($d['ingredientId']);
-                    $flags = array_map(fn ($f) => $f['code'] === 'unit' ? ['code' => 'unit', 'text' => $f['text'].': creato un secondo prodotto, controlla se unirli'] : $f, $flags);
-                }
-                // spese e servizi (trasporto, imballo, cauzioni…) non sono prodotti: in automatico si ignorano
-                if ($d['action'] === 'new' && self::isServiceLine((string) $l['description'])) {
-                    $d = ['n' => $d['n'], 'action' => 'ignore', 'remember' => false];
-                    $flags = [];
-                }
-                if ($flags && $d['action'] !== 'ignore') {
-                    $d['flags'] = $flags;
-                }
-                $decisions[] = $d;
+                $decisions[] = self::autoDecision($l);
             }
             try {
                 $r = $self->applyDecisions($ctx, $cid, $p['invoice']->id, $decisions, 'auto');
@@ -678,6 +736,32 @@ final class SupplierInvoiceController extends Controller
         return $out;
     }
 
+    /** Decisione dell'importazione automatica per una riga pianificata: i dubbi diventano motivi «Da completare». */
+    private static function autoDecision(array $l): array
+    {
+        $d = $l['decision'];
+        $flags = [];
+        foreach ($l['codes'] as $i => $code) {
+            $flags[] = ['code' => $code, 'text' => $l['held'][$i] ?? $code];
+        }
+        if (in_array('unit', $l['codes'], true) && isset($l['asNew'])) {
+            // unità diversa da quella del prodotto: secondo prodotto con lo stesso nome, da rivedere tra i doppioni
+            $d = [...$d, 'action' => 'new', 'name' => $l['asNew']['name'], 'category' => $l['asNew']['category'], 'forceNew' => true];
+            unset($d['ingredientId']);
+            $flags = array_map(fn ($f) => $f['code'] === 'unit' ? ['code' => 'unit', 'text' => $f['text'].': creato un secondo prodotto, controlla se unirli'] : $f, $flags);
+        }
+        // spese e servizi (trasporto, imballo, cauzioni…) non sono prodotti: in automatico si ignorano
+        if ($d['action'] === 'new' && self::isServiceLine((string) $l['description'])) {
+            $d = ['n' => $d['n'], 'action' => 'ignore', 'remember' => false];
+            $flags = [];
+        }
+        if ($flags && $d['action'] !== 'ignore') {
+            $d['flags'] = $flags;
+        }
+
+        return $d;
+    }
+
     /** NUOVO (D48): righe di spese o servizi, non merce. */
     public static function isServiceLine(string $description): bool
     {
@@ -698,13 +782,13 @@ final class SupplierInvoiceController extends Controller
     }
 
     /** @return list<array{invoice: object, lines: list<array>}> piano riga per riga delle fatture in bozza */
-    private function plans(string $cid, array $ids): array
+    private function plans(string $cid, array $ids, bool $withPartial = false): array
     {
         $ids = array_values(array_unique($ids));
         if (! $ids) {
             throw AppError::badRequest('nothing_to_import', 'Nessuna fattura da importare.');
         }
-        $invoices = DB::table('supplier_invoices')->where('company_id', $cid)->whereIn('id', $ids)->where('status', 'draft')->orderBy('invoice_date')->orderBy('created_at')->get();
+        $invoices = DB::table('supplier_invoices')->where('company_id', $cid)->whereIn('id', $ids)->whereIn('status', $withPartial ? ['draft', 'partial'] : ['draft'])->orderBy('invoice_date')->orderBy('created_at')->get();
         $ctx = $this->planContext($cid);
         $out = [];
         foreach ($invoices as $inv) {
