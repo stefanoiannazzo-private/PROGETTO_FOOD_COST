@@ -254,7 +254,9 @@ class AuthTenancyTest extends TestCase
         $a->post("/api/employees/{$employeeId}/costs", ['validFrom' => '2026-05-01', 'grossMonthly' => '2400,50', 'contributionsMode' => 'none', 'productiveHours' => '160', 'extraMonthly' => '150']);
         $rows = DB::table('audit_logs')->where('entity_type', 'employee_cost')->pluck('details');
         $this->assertGreaterThan(0, $rows->count());
-        $this->assertStringNotContainsString('2400', json_encode($rows));
-        $this->assertStringNotContainsString('150', json_encode($rows));
+        // gli identificativi casuali possono contenere per caso «150»: si controllano i soli valori, senza uuid
+        $text = preg_replace('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', '', json_encode($rows));
+        $this->assertStringNotContainsString('2400', $text);
+        $this->assertStringNotContainsString('150', $text);
     }
 }
