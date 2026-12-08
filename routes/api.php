@@ -133,6 +133,8 @@ Route::get('/ingredients', [IngredientController::class, 'index']);
 Route::get('/ingredients/categories', [IngredientController::class, 'categories']);
 Route::get('/ingredients/duplicates', [IngredientController::class, 'duplicates']);
 Route::post('/ingredients/merge', [IngredientController::class, 'merge']);
+Route::get('/ingredients/merge-preview', [IngredientController::class, 'mergePreview']); // NUOVO (D54) — «Sono lo stesso prodotto»
+Route::post('/ingredients/merge-manual', [IngredientController::class, 'mergeManual']);
 Route::get('/ingredients/format-check', [IngredientController::class, 'formatCheck']); // NUOVO (R31)
 Route::post('/ingredients/format-fix', [IngredientController::class, 'formatFix']);
 Route::post('/ingredients/bulk', [IngredientController::class, 'bulk']); // NUOVO (D46)

@@ -326,6 +326,110 @@ final class IngredientController extends Controller
         return [...$res, 'affectedRecipes' => Costing::describeRecipes($cid, $affected)];
     }
 
+    /**
+     * NUOVO (D54) — «Sono lo stesso prodotto» dalla selezione: anteprima per la finestra di unione.
+     * Propone quale tenere (usato nelle ricette, poi più prezzi, poi il più vecchio) e, con unità diverse
+     * (peso o volume e pezzi), quanto pesa o contiene un pezzo, letto dal prodotto a peso con la confezione intera.
+     */
+    public function mergePreview(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage');
+        $q = $this->parseQuery($req, S::object(['ids' => S::string()->trim()->max(2000)]));
+        $ids = array_values(array_unique(array_filter(explode(',', $q['ids']))));
+        foreach ($ids as $id) {
+            $this->uuid($id);
+        }
+        if (count($ids) < 2 || count($ids) > 50) {
+            throw AppError::badRequest('validation_failed', 'Seleziona da 2 a 50 prodotti.');
+        }
+
+        return self::mergeInfo($ctx->companyId(), $ids);
+    }
+
+    private static function mergeInfo(string $cid, array $ids): array
+    {
+        $rows = DB::table('ingredients')->where('company_id', $cid)->whereIn('id', $ids)->whereNull('archived_at')->get();
+        if ($rows->count() !== count($ids)) {
+            throw AppError::notFound('Prodotto');
+        }
+        $prices = DB::table('ingredient_prices')->whereIn('ingredient_id', $ids)->groupBy('ingredient_id')->selectRaw('ingredient_id, COUNT(*) n')->pluck('n', 'ingredient_id');
+        $uses = DB::table('recipe_components')->where('company_id', $cid)->whereIn('ingredient_id', $ids)->groupBy('ingredient_id')->selectRaw('ingredient_id, COUNT(DISTINCT revision_id) n')->pluck('n', 'ingredient_id');
+        $items = $rows->map(fn ($r) => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'supplier' => $r->supplier, 'category' => $r->category,
+            'pack' => rtrim(rtrim((string) $r->package_content, '0'), '.').' '.$r->package_unit, 'dim' => Units::dimensionOf($r->package_unit),
+            'unitWeightKg' => $r->unit_weight_kg, 'density' => $r->density_kg_per_l, 'content' => (string) $r->package_content, 'unit' => $r->package_unit,
+            'prices' => (int) ($prices[$r->id] ?? 0), 'recipes' => (int) ($uses[$r->id] ?? 0), 'createdAt' => $r->created_at])->values()->all();
+        usort($items, fn ($a, $b) => [$b['recipes'], $b['prices'], $a['createdAt']] <=> [$a['recipes'], $a['prices'], $b['createdAt']]);
+        $dims = array_values(array_unique(array_column($items, 'dim')));
+        $suggest = null;
+        if (in_array('count', $dims, true) && count($dims) > 1) {
+            // il prodotto a peso/volume con la confezione intera dà il contenuto di un pezzo (es. vaso 1700 g = 1 pz)
+            foreach ($items as $it) {
+                if ($it['dim'] !== 'count' && (float) $it['content'] > 0) {
+                    $g = Units::toBase(Dec::of($it['content']), $it['unit'])->times(Dec::of('1000'));
+                    $suggest = ['qty' => rtrim(rtrim($g->toDecimalPlaces(1)->toFixed(1), '0'), '.'), 'unit' => $it['dim'] === 'volume' ? 'ml' : 'g'];
+                    break;
+                }
+            }
+            if (! $suggest) {
+                foreach ($items as $it) {
+                    if (preg_match('/(?<![a-z])(?:v|vt|vs|m)\.?\s*(\d{3,4})(?!\d)/i', $it['name'], $m)) {
+                        $suggest = ['qty' => $m[1], 'unit' => 'g'];
+                        break;
+                    }
+                }
+            }
+        }
+        $blocked = in_array('mass', $dims, true) && in_array('volume', $dims, true) && ! array_filter($items, fn ($i) => (float) $i['density'] > 0)
+            ? 'Alcuni prodotti sono a peso e altri a volume: indica prima la densità in uno dei prodotti, oppure uniscili tra quelli misurati allo stesso modo.' : null;
+
+        return ['items' => array_map(function ($i) {
+            unset($i['createdAt'], $i['content'], $i['density']);
+
+            return $i;
+        }, $items), 'keepId' => $items[0]['id'], 'mixed' => count($dims) > 1, 'needsPiece' => in_array('count', $dims, true) && count($dims) > 1, 'suggestion' => $suggest, 'blocked' => $blocked];
+    }
+
+    /** NUOVO (D54) — unione manuale: gli altri prodotti passano a quello tenuto e vengono archiviati. */
+    public function mergeManual(Request $req): array
+    {
+        $ctx = $this->requireCompany($req, 'ingredients.manage');
+        $b = $this->parseBody($req, S::object([
+            'keepId' => S::uuid(),
+            'ids' => S::array(S::uuid())->min(2)->max(50),
+            'pieceSize' => S::decOpt(['gt' => 0, 'label' => 'Il peso del pezzo'])->optional(),
+            'pieceUnit' => S::enum(['g', 'ml'])->default('g'),
+        ]));
+        $cid = $ctx->companyId();
+        $ids = array_values(array_unique([...$b['ids'], $b['keepId']]));
+        $info = self::mergeInfo($cid, $ids);
+        if ($info['blocked']) {
+            throw AppError::badRequest('validation_failed', $info['blocked']);
+        }
+        $keep = DB::table('ingredients')->where('id', $b['keepId'])->first();
+        $hasWeight = $keep->unit_weight_kg !== null && (float) $keep->unit_weight_kg > 0;
+        if ($info['needsPiece'] && ! $hasWeight && empty($b['pieceSize'])) {
+            throw AppError::badRequest('validation_failed', 'I prodotti hanno unità diverse (peso e pezzi): indica quanto pesa o contiene un pezzo.', ['fields' => ['pieceSize' => 'Obbligatorio.']]);
+        }
+        $watch = ChangeAlerts::watch($cid, 'ingredients', [$b['keepId']]);
+        $r = DB::transaction(function () use ($cid, $b, $ids, $ctx, $info, $hasWeight) {
+            if ($info['needsPiece'] && ! empty($b['pieceSize'])) {
+                DB::table('ingredients')->where('id', $b['keepId'])->update([
+                    'unit_weight_kg' => Dec::of($b['pieceSize'])->div(Dec::of('1000'))->toFixed(),
+                    'density_kg_per_l' => $b['pieceUnit'] === 'ml' && ! $hasWeight ? '1' : DB::raw('density_kg_per_l'),
+                    'updated_at' => Clock::now(),
+                ]);
+            }
+            $r = \App\Services\Duplicates::merge($cid, $b['keepId'], array_values(array_diff($ids, [$b['keepId']])), $ctx->userId());
+            DB::table('duplicate_ignores')->where('company_id', $cid)->where(fn ($w) => $w->whereIn('a_id', $ids)->whereIn('b_id', $ids))->delete();
+
+            return $r;
+        });
+        $affected = Costing::invalidate($cid, 'ingredients', [$b['keepId']]);
+        ChangeAlerts::commit($watch, $ctx->userId(), ['label' => 'Prodotti uniti a mano', 'seenIngredients' => true]);
+
+        return ['merged' => count($ids) - 1, ...$r, 'affectedRecipes' => Costing::describeRecipes($cid, $affected)];
+    }
+
     /** NUOVO — «Non sono doppi»: i prodotti indicati non verranno più proposti insieme. */
     public function ignoreDuplicates(Request $req): array
     {

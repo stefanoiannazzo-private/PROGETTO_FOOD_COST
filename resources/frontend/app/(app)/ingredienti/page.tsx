@@ -13,6 +13,7 @@ import { PageHead } from '@/components/AppShell'
 import { DataTable, useList, useListState, type Column } from '@/components/DataTable'
 import { CreateIngredientDrawer } from '@/components/IngredientForm'
 import { CategoriesDrawer } from '@/components/CategoriesDrawer'
+import { MergeDrawer } from '@/components/MergeDrawer'
 import { DuplicatesDrawer, useDuplicates } from '@/components/DuplicatesDrawer'
 import { Empty, errorMessage, Icon, useToast } from '@/components/ui'
 import { ChangedBadge, ChangedListBanner, useChangedSet } from '@/components/ChangeAlerts'
@@ -301,6 +302,7 @@ export default function IngredientsPage() {
 
 /** NUOVO (D46) — stessa categoria o fornitore per i prodotti selezionati. */
 function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const [merging, setMerging] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
   const [category, setCategory] = useState('')
@@ -320,6 +322,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
     }
   }
   return (
+    <>
     <div className="bulk-bar" role="region" aria-label="Modifica a blocchi">
       <strong>{ids.length === 1 ? '1 selezionato' : `${ids.length} selezionati`}</strong>
       <input className="input" style={{ width: 200 }} list="ingredient-categories" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Categoria" aria-label="Categoria da assegnare" />
@@ -336,9 +339,25 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
       <button className="btn sm" disabled={busy} onClick={() => void save({ resale: false })} title="Per i prodotti di una categoria di rivendita che invece usi come ingredienti">
         Non è rivendita
       </button>
+      {ids.length >= 2 ? (
+        <button className="btn sm" disabled={busy} onClick={() => setMerging(true)} title="Unisci i prodotti selezionati in uno solo">
+          <Icon name="merge" /> Sono lo stesso prodotto
+        </button>
+      ) : null}
       <button className="btn sm ghost" onClick={onDone}>
         Deseleziona
       </button>
     </div>
+      {merging ? (
+        <MergeDrawer
+          ids={ids}
+          onClose={() => setMerging(false)}
+          onDone={() => {
+            setMerging(false)
+            onDone()
+          }}
+        />
+      ) : null}
+    </>
   )
 }

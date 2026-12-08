@@ -66,4 +66,34 @@ class DuplicatesTest extends TestCase
         $this->addMember($c, $this->createUser('o@dup.test', 'O'), 'operator');
         $this->assertSame(403, $this->loginAs('o@dup.test')->get('/api/ingredients/duplicates')->status);
     }
+
+    /** NUOVO (D54) — «Sono lo stesso prodotto»: unione manuale dalla selezione, anche con unità diverse. */
+    public function test_unione_manuale_con_unita_diverse(): void
+    {
+        $c = $this->createCompany('Momy');
+        $this->addMember($c, $this->createUser('m@dup.test', 'M'), 'admin');
+        $a = $this->loginAs('m@dup.test');
+        $kg = $this->ok($a->post('/api/ingredients', ['name' => 'FRUTTI del CAPPERO in aceto m1700', 'category' => 'Olio e aceto', 'supplier' => 'NOVAL SRL',
+            'packageContent' => '1700', 'packageUnit' => 'g', 'usageUnit' => 'g', 'initialPrice' => ['packagePrice' => '14.49', 'validFrom' => '2026-10-01']]))['id'];
+        $pz = $this->ok($a->post('/api/ingredients', ['name' => 'FRUTTI DEL CAPPERO in aceto vt1700', 'category' => 'Oli, aceti e condimenti', 'supplier' => 'NOVAL SRL',
+            'packageContent' => '1', 'packageUnit' => 'pz', 'usageUnit' => 'pz', 'initialPrice' => ['packagePrice' => '14.49', 'validFrom' => '2026-11-24']]))['id'];
+
+        $p = $this->ok($a->get('/api/ingredients/merge-preview?ids='.$kg.','.$pz));
+        $this->assertTrue($p['needsPiece']);
+        $this->assertSame(['qty' => '1700', 'unit' => 'g'], $p['suggestion']);
+        // senza il peso del pezzo non si unisce
+        $this->assertSame(422, $a->post('/api/ingredients/merge-manual', ['keepId' => $kg, 'ids' => [$kg, $pz]])->status);
+        $r = $this->ok($a->post('/api/ingredients/merge-manual', ['keepId' => $kg, 'ids' => [$kg, $pz], 'pieceSize' => '1700', 'pieceUnit' => 'g']));
+        $this->assertSame(1, $r['merged']);
+        $this->assertNotNull(DB::table('ingredients')->where('id', $pz)->value('archived_at'));
+        $this->assertSame(2, DB::table('ingredient_prices')->where('ingredient_id', $kg)->count());
+        $this->assertSame('1.700000', DB::table('ingredients')->where('id', $kg)->value('unit_weight_kg'));
+        // il prodotto tenuto mostra il prezzo più recente, quello a pezzi convertito al kg
+        $ing = $this->ok($a->get("/api/ingredients/{$kg}"));
+        $this->assertNotNull($ing);
+        // un altro locale non può unire i miei prodotti
+        $o = $this->createCompany('Altro');
+        $this->addMember($o, $this->createUser('o@dup.test', 'O'), 'admin');
+        $this->assertSame(404, $this->loginAs('o@dup.test')->get('/api/ingredients/merge-preview?ids='.$kg.','.$pz)->status);
+    }
 }

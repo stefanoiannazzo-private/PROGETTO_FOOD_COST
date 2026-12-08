@@ -206,6 +206,21 @@ final class Duplicates
             DB::table('tasting_menu_items')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             DB::table('order_items')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             DB::table('invoice_line_maps')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
+            // NUOVO: magazzino e abbinamenti dei modelli passano anche loro al prodotto tenuto
+            DB::table('stock_movements')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
+            DB::table('stock_sales')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
+            foreach (DB::table('stock_count_lines')->where('ingredient_id', $id)->get() as $cl) {
+                $exists = DB::table('stock_count_lines')->where('count_id', $cl->count_id)->where('ingredient_id', $keepId)->first();
+                if ($exists) {
+                    // stesso inventario: si sommano le quantità contate
+                    $sum = $exists->counted !== null || $cl->counted !== null ? (string) ((float) $exists->counted + (float) $cl->counted) : null;
+                    DB::table('stock_count_lines')->where('id', $exists->id)->update(['counted' => $sum]);
+                    DB::table('stock_count_lines')->where('id', $cl->id)->delete();
+                } else {
+                    DB::table('stock_count_lines')->where('id', $cl->id)->update(['ingredient_id' => $keepId]);
+                }
+            }
+            DB::table('recipe_template_maps')->where('company_id', $cid)->where('ingredient_id', $id)->update(['ingredient_id' => $keepId]);
             $o = $all[$id];
             DB::table('ingredients')->where('id', $id)->update([
                 'archived_at' => $now, 'updated_at' => $now, 'lock_version' => $o->lock_version + 1,
