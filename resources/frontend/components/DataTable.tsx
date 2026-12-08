@@ -70,6 +70,7 @@ export function DataTable<T extends { id: string }>({
   rowHref,
   empty,
   toolbar,
+  sortOptions,
   searchPlaceholder = 'Cerca…',
 }: {
   columns: Column<T>[]
@@ -80,6 +81,8 @@ export function DataTable<T extends { id: string }>({
   rowHref?: (row: T) => string
   empty?: ReactNode
   toolbar?: ReactNode
+  /** NUOVO: tendina «Ordina per» sempre visibile, con etichette proprie (valore «chiave:asc|desc») */
+  sortOptions?: Array<[string, string]>
   searchPlaceholder?: string
 }) {
   const { data, isLoading, isFetching, error, refetch } = query
@@ -99,7 +102,24 @@ export function DataTable<T extends { id: string }>({
       >
         {toolbar}
         {/* su smartphone le intestazioni non si vedono, quindi l'ordinamento è in una tendina */}
-        {columns.some((c) => c.sortable) ? (
+        {sortOptions ? (
+          <select
+            className="input"
+            style={{ width: 'auto' }}
+            aria-label="Ordina per"
+            value={state.sort ? `${state.sort}:${state.dir}` : ''}
+            onChange={(e) => {
+              const [sort, dir] = e.target.value.split(':')
+              update({ sort: sort ?? '', dir: (dir as 'asc' | 'desc') ?? 'asc' })
+            }}
+          >
+            {sortOptions.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        ) : columns.some((c) => c.sortable) ? (
           <select
             className="input m-only"
             data-sort=""

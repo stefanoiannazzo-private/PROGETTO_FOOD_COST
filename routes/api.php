@@ -303,6 +303,7 @@ Route::prefix('platform')->group(function () {
     Route::patch('/companies/{id}', [PlatformController::class, 'updateCompany']);
     Route::post('/companies/{id}/demo-data', [PlatformController::class, 'demoData']); // NUOVO (D42)
     Route::post('/companies/{id}/demo-menu-recipes', [PlatformController::class, 'demoMenuRecipes']); // NUOVO (D45)
+    Route::delete('/companies/{id}/demo-menu-recipes', [PlatformController::class, 'removeDemoMenuRecipes']); // NUOVO (D55)
     Route::get('/mail-log', [PlatformController::class, 'mailLog']); // NUOVO (D44)
     Route::post('/invitations/{id}/send', [PlatformController::class, 'sendInvitation']);
     Route::post('/invitations/{id}/renew', [PlatformController::class, 'renewInvitation']);

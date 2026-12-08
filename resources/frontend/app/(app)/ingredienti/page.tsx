@@ -33,6 +33,7 @@ interface Row {
   /** NUOVO: a pezzi senza peso → in ricetta si dosa solo a pezzi */
   needsWeight?: boolean
   favorite?: boolean
+  lastPurchaseAt?: string | null
   nonFood?: boolean
   /** NUOVO (R32) */
   resale?: boolean
@@ -94,7 +95,6 @@ export default function IngredientsPage() {
           },
         ] as Column<Row>[])
       : []),
-    { key: 'code', label: 'Codice', sortable: true, render: (r) => <span className="mono">{r.code}</span> },
     {
       key: 'name',
       label: 'Nome',
@@ -124,13 +124,16 @@ export default function IngredientsPage() {
     },
     { key: 'category', label: 'Categoria', sortable: true, render: (r) => r.category ?? <span className="faint">—</span> },
     { key: 'supplier', label: 'Fornitore', sortable: true, render: (r) => r.supplier ?? <span className="faint">—</span> },
-    { key: 'pack', label: 'Confezione', render: (r) => `${num(r.packageContent)} ${r.packageUnit}` },
+    { key: 'pack', label: 'Confezione', sortable: true, render: (r) => `${num(r.packageContent)} ${r.packageUnit}` },
+    // NUOVO: data dell'ultimo acquisto (ultimo prezzo registrato, da fattura o a mano)
+    { key: 'last', label: 'Ultimo acquisto', sortable: true, render: (r) => (r.lastPurchaseAt ? date(r.lastPurchaseAt) : <span className="faint">—</span>) },
     ...(showCosts
       ? ([
           {
             key: 'price',
             label: 'Prezzo confezione',
             num: true,
+            sortable: true,
             render: (r) =>
               r.price?.status === 'missing' ? (
                 <span className="badge err">Mancante</span>
@@ -141,10 +144,9 @@ export default function IngredientsPage() {
                 </span>
               ),
           },
-          { key: 'unit', label: 'Prezzo normalizzato', num: true, render: (r) => (r.price?.unitPrice ? euroPer(r.price.unitPrice, r.price.baseUnit, 4) : '—') },
+          { key: 'unit', label: 'Prezzo normalizzato', num: true, sortable: true, render: (r) => (r.price?.unitPrice ? euroPer(r.price.unitPrice, r.price.baseUnit, 4) : '—') },
         ] as Column<Row>[])
       : []),
-    { key: 'yield', label: 'Resa', num: true, render: (r) => (r.edibleYieldPercent === '100' ? <span className="faint">100%</span> : `${num(r.edibleYieldPercent, 1)}%`) },
   ]
 
   return (
@@ -227,6 +229,24 @@ export default function IngredientsPage() {
         update={update}
         rowHref={(r) => `/ingredienti/${r.id}`}
         searchPlaceholder="Cerca per nome, codice o fornitore"
+        sortOptions={[
+          ['name:asc', 'Ordina: nome A→Z'],
+          ['name:desc', 'Ordina: nome Z→A'],
+          ['last:desc', 'Ultimo acquisto: più recente'],
+          ['last:asc', 'Ultimo acquisto: meno recente'],
+          ['category:asc', 'Categoria A→Z'],
+          ['supplier:asc', 'Fornitore A→Z'],
+          ['pack:asc', 'Confezione: più piccola'],
+          ['pack:desc', 'Confezione: più grande'],
+          ...(showCosts
+            ? ([
+                ['price:asc', 'Prezzo confezione: più basso'],
+                ['price:desc', 'Prezzo confezione: più alto'],
+                ['unit:asc', 'Prezzo al kg/l/pz: più basso'],
+                ['unit:desc', 'Prezzo al kg/l/pz: più alto'],
+              ] as Array<[string, string]>)
+            : []),
+        ]}
         toolbar={
           <>
             <select className="input" value={state.filters.category ?? ''} onChange={(e) => update({ filters: { ...state.filters, category: e.target.value } })} aria-label="Categoria">

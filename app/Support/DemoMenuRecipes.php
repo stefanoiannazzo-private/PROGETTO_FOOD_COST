@@ -7,6 +7,7 @@ namespace App\Support;
 use App\Auth\AuthContext;
 use App\Auth\Permissions;
 use App\Mcp\Api;
+use App\Services\Audit;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -171,6 +172,111 @@ final class DemoMenuRecipes
         }
 
         return ['products' => $created, 'reused' => count(self::PRODUCTS) - $created, 'recipes' => $recipes, 'skipped' => $skipped];
+    }
+
+    /**
+     * NUOVO (D55) — «Elimina le ricette di prova»: toglie solo le ricette di prova rimaste come create
+     * (stesso titolo, una sola versione, stessi ingredienti e quantità). Quelle modificate dal cliente restano;
+     * quelle già usate (menu, comande, vendite, semilavorato, menu degustazione, costo fissato) vengono archiviate.
+     * Poi elimina i prodotti di prova con il solo «Listino di prova» e non più usati da nessuna parte.
+     *
+     * @return array{deleted: int, archived: int, kept: list<string>, products: int}
+     */
+    public static function remove(string $companyId, ?string $userId): array
+    {
+        $demo = [];
+        foreach (self::RECIPES as [, $title, , , , $lines]) {
+            $demo[self::key($title)] = array_map(fn ($l) => self::key($l[0]).'|'.rtrim(rtrim(number_format((float) $l[1], 4, '.', ''), '0'), '.').'|'.$l[2], $lines);
+        }
+        $deleted = 0;
+        $archived = 0;
+        $kept = [];
+        foreach (DB::table('recipes')->where('company_id', $companyId)->get(['id', 'title', 'status', 'code', 'current_revision_id']) as $r) {
+            $k = self::key($r->title);
+            if (! isset($demo[$k]) || ! $r->current_revision_id) {
+                continue;
+            }
+            $revs = DB::table('recipe_revisions')->where('recipe_id', $r->id)->count();
+            $lines = DB::table('recipe_components as c')->join('ingredients as i', 'i.id', '=', 'c.ingredient_id')->where('c.revision_id', $r->current_revision_id)
+                ->get(['i.name', 'c.quantity', 'c.unit'])->map(fn ($c) => self::key($c->name).'|'.rtrim(rtrim(number_format((float) $c->quantity, 4, '.', ''), '0'), '.').'|'.$c->unit)->all();
+            $want = $demo[$k];
+            sort($want);
+            sort($lines);
+            $subs = DB::table('recipe_components')->where('revision_id', $r->current_revision_id)->whereNotNull('sub_recipe_id')->exists();
+            if ($revs !== 1 || $lines !== $want || $subs) {
+                $kept[] = $r->title; // modificata dal cliente: è sua
+
+                continue;
+            }
+            $inUse = DB::table('recipe_components')->where('sub_recipe_id', $r->id)->exists()
+                || DB::table('cost_snapshots')->where('recipe_id', $r->id)->exists()
+                || DB::table('tasting_menu_items')->where('recipe_id', $r->id)->exists()
+                || DB::table('menu_items')->where('recipe_id', $r->id)->exists()
+                || DB::table('order_items')->where('recipe_id', $r->id)->exists()
+                || DB::table('stock_sales')->where('recipe_id', $r->id)->exists();
+            if ($inUse) {
+                if ($r->status !== 'archived') {
+                    DB::table('recipes')->where('id', $r->id)->update(['status' => 'archived', 'updated_at' => Clock::now()]);
+                    Audit::log($companyId, $userId, 'recipe', $r->id, 'demo_archived', ['code' => $r->code]);
+                    $archived++;
+                }
+
+                continue;
+            }
+            DB::table('recipes')->where('id', $r->id)->update(['current_revision_id' => null]);
+            DB::table('recipes')->where('duplicated_from_id', $r->id)->update(['duplicated_from_id' => null]);
+            DB::table('comparison_group_items')->where('recipe_id', $r->id)->delete();
+            $revIds = DB::table('recipe_revisions')->where('recipe_id', $r->id)->pluck('id')->all();
+            foreach (['recipe_equipment_uses', 'recipe_labor', 'recipe_components', 'recipe_phases'] as $t) {
+                DB::table($t)->whereIn('revision_id', $revIds)->delete();
+            }
+            DB::table('recipe_template_slots')->where('recipe_id', $r->id)->delete();
+            DB::table('recipe_cost_cache')->where('recipe_id', $r->id)->delete();
+            DB::table('change_alerts')->where('entity_type', 'recipe')->where('entity_id', $r->id)->delete();
+            DB::table('recipe_revisions')->where('recipe_id', $r->id)->delete();
+            DB::table('recipes')->where('id', $r->id)->delete(); // recipe_prices: cancellati a cascata
+            Audit::log($companyId, $userId, 'recipe', $r->id, 'demo_deleted', ['code' => $r->code, 'title' => $r->title]);
+            $deleted++;
+        }
+
+        // prodotti di prova: solo il prezzo «Listino di prova», non usati da nessuna parte
+        $products = 0;
+        $names = array_map(fn ($n) => self::key($n), array_keys(self::PRODUCTS));
+        foreach (DB::table('ingredients')->where('company_id', $companyId)->get(['id', 'name', 'code']) as $i) {
+            if (! in_array(self::key($i->name), $names, true)) {
+                continue;
+            }
+            $sources = DB::table('ingredient_prices')->where('ingredient_id', $i->id)->pluck('source')->all();
+            if ($sources !== ['Listino di prova']) {
+                continue;
+            }
+            $used = DB::table('recipe_components')->where('ingredient_id', $i->id)->exists()
+                || DB::table('menu_items')->where('ingredient_id', $i->id)->exists()
+                || DB::table('tasting_menu_items')->where('ingredient_id', $i->id)->exists()
+                || DB::table('order_items')->where('ingredient_id', $i->id)->exists()
+                || DB::table('stock_movements')->where('ingredient_id', $i->id)->exists()
+                || DB::table('stock_count_lines')->where('ingredient_id', $i->id)->exists()
+                || DB::table('invoice_line_maps')->where('ingredient_id', $i->id)->exists()
+                || DB::table('recipe_template_maps')->where('ingredient_id', $i->id)->exists();
+            if ($used) {
+                continue;
+            }
+            DB::table('ingredient_prices')->where('ingredient_id', $i->id)->delete();
+            DB::table('change_alerts')->where('entity_type', 'ingredient')->where('entity_id', $i->id)->delete();
+            DB::table('ingredients')->where('id', $i->id)->delete();
+            Audit::log($companyId, $userId, 'ingredient', $i->id, 'demo_deleted', ['code' => $i->code, 'name' => $i->name]);
+            $products++;
+        }
+
+        return ['deleted' => $deleted, 'archived' => $archived, 'kept' => $kept, 'products' => $products];
+    }
+
+    /** Quante ricette di prova ci sono nell'azienda (per mostrare il pulsante). */
+    public static function count(string $companyId): int
+    {
+        $titles = array_map(fn ($r) => self::key($r[1]), self::RECIPES);
+
+        return DB::table('recipes')->where('company_id', $companyId)->where('status', '<>', 'archived')->get(['title'])->filter(fn ($r) => in_array(self::key($r->title), $titles, true))->count();
     }
 
     private static function key(string $s): string

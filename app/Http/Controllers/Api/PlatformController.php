@@ -326,6 +326,20 @@ final class PlatformController extends Controller
         return $res;
     }
 
+    /** NUOVO (D55) — elimina le ricette di prova (solo quelle rimaste come create) e i prodotti di prova non usati. */
+    public function removeDemoMenuRecipes(Request $req, string $id): array
+    {
+        $auth = $this->requirePlatformAdmin($req);
+        $id = $this->uuid($id);
+        if (! DB::table('companies')->where('id', $id)->exists()) {
+            throw AppError::notFound('Azienda');
+        }
+        $res = DB::transaction(fn () => \App\Support\DemoMenuRecipes::remove($id, $auth->userId()));
+        Audit::log($id, $auth->userId(), 'company', $id, 'demo_menu_recipes_removed', ['recipes' => $res['deleted'], 'archived' => $res['archived'], 'products' => $res['products']]);
+
+        return $res;
+    }
+
     public function updateCompany(Request $req, string $id): array
     {
         $auth = $this->requirePlatformAdmin($req);

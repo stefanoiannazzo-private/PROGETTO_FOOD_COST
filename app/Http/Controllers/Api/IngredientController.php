@@ -29,7 +29,13 @@ use Illuminate\Support\Str;
  */
 final class IngredientController extends Controller
 {
-    private const SORTS = ['name' => 'i.name', 'code' => 'i.code', 'category' => 'i.category', 'updated' => 'i.updated_at', 'supplier' => 'i.supplier'];
+    private const SORTS = ['name' => 'i.name', 'code' => 'i.code', 'category' => 'i.category', 'updated' => 'i.updated_at', 'supplier' => 'i.supplier',
+        // NUOVO: ordinamento su tutte le colonne dell'elenco
+        'last' => 'p.valid_from', // ultimo acquisto (data dell'ultimo prezzo registrato)
+        'pack' => "CASE i.package_unit WHEN 'pz' THEN 3 WHEN 'g' THEN 1 WHEN 'kg' THEN 1 ELSE 2 END * 1000000000 + i.package_content * CASE i.package_unit WHEN 'kg' THEN 1000 WHEN 'l' THEN 1000 WHEN 'cl' THEN 10 ELSE 1 END",
+        'price' => 'p.package_price',
+        'unit' => "p.package_price / NULLIF(p.package_content * CASE p.package_unit WHEN 'g' THEN 0.001 WHEN 'ml' THEN 0.001 WHEN 'cl' THEN 0.01 ELSE 1 END, 0)",
+    ];
 
     public static function ingredientBody(): Schema
     {
@@ -178,13 +184,19 @@ final class IngredientController extends Controller
         $nfMap = NonFood::categoryMap($cid);
         $rsMap = \App\Support\Resale::categoryMap($cid);
         $sortCol = self::SORTS[$q['sort'] ?? 'name'] ?? self::SORTS['name'];
+        if (! $showCosts && in_array($q['sort'] ?? '', ['price', 'unit'], true)) {
+            $sortCol = self::SORTS['name'];
+        }
         $total = (clone $query)->count();
         // come PostgreSQL: NULL in fondo in ordine crescente, in testa in ordine decrescente
         if (($q['sort'] ?? null) === 'picker') {
             // NUOVO (D39): ricerca in ricetta — preferiti, poi i più comprati di recente, poi per nome
             $query->orderByDesc('i.favorite')->orderByRaw('p.valid_from IS NULL')->orderByDesc('p.valid_from')->orderBy('i.name');
         } else {
-            $query->orderByRaw("{$sortCol} IS NULL ".($q['dir'] === 'desc' ? 'DESC' : 'ASC'))->orderBy($sortCol, $q['dir']);
+            $dir = $q['dir'] === 'desc' ? 'DESC' : 'ASC';
+            // date e prezzi: i prodotti senza acquisti o senza prezzo sempre in fondo
+            $nulls = in_array($q['sort'] ?? '', ['last', 'price', 'unit'], true) ? 'ASC' : $dir;
+            $query->orderByRaw("({$sortCol}) IS NULL {$nulls}")->orderByRaw("{$sortCol} {$dir}")->orderBy('i.name');
         }
         $rows = $query->orderBy('i.id')
             ->limit($q['pageSize'])->offset(($q['page'] - 1) * $q['pageSize'])

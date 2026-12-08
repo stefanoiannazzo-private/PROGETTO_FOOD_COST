@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { date, dateTime } from '@/lib/num'
 import type { License } from '@/lib/session'
 import { LicenseBadge } from '@/components/LicenseAdmin'
-import { Drawer, ErrorBox, errorMessage, Field, fieldErrors, Skeleton, useToast } from '@/components/ui'
+import { Drawer, ErrorBox, Icon, errorMessage, Field, fieldErrors, Skeleton, useToast } from '@/components/ui'
 
 export interface CompanyProfileData {
   phone: string | null
@@ -237,6 +237,24 @@ function DemoMenuRecipesBox({ companyId, onDone }: { companyId: string; onDone: 
   const toast = useToast()
   const [ask, setAsk] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [askDel, setAskDel] = useState(false)
+  const remove = async () => {
+    setBusy(true)
+    try {
+      const r = await api.del<{ deleted: number; archived: number; kept: string[]; products: number }>(`/platform/companies/${companyId}/demo-menu-recipes`)
+      toast(
+        `Eliminate ${r.deleted} ricette di prova e ${r.products} prodotti di prova.` +
+          (r.archived ? ` ${r.archived} archiviate perché già usate (menu, comande o vendite).` : '') +
+          (r.kept.length ? ` Lasciate ${r.kept.length} modificate dal cliente: ${r.kept.join(', ')}.` : ''),
+      )
+      setAskDel(false)
+      onDone()
+    } catch (e) {
+      toast(errorMessage(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <>
       <div className="section-title">Ricette di prova per i menu</div>
@@ -244,10 +262,28 @@ function DemoMenuRecipesBox({ companyId, onDone }: { companyId: string; onDone: 
         Aggiunge 16 ricette attive (4 antipasti, 4 primi, 4 secondi, 4 dessert) con porzioni e prezzo in menu, e i prodotti che mancano con un prezzo di esempio. Non cancella e non modifica nulla:
         i prodotti con lo stesso nome vengono riusati, le ricette già presenti saltate. Solo per aziende di prova.
       </p>
-      {!ask ? (
-        <div>
+      {askDel ? (
+        <div className="alert warn" style={{ display: 'block' }}>
+          <div className="small" style={{ marginBottom: 8 }}>
+            Elimina le 16 ricette di prova <strong>rimaste come create</strong> e i prodotti di prova con il solo prezzo di esempio non usati altrove. Le ricette che il cliente ha modificato restano; quelle già usate nel
+            menu, nelle comande o nelle vendite vengono archiviate. Le ricette e i prodotti del cliente non vengono toccati.
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn sm" disabled={busy} onClick={() => setAskDel(false)}>
+              Annulla
+            </button>
+            <button className="btn sm danger" disabled={busy} onClick={() => void remove()}>
+              {busy ? <span className="spinner" /> : null} Sì, elimina le ricette di prova
+            </button>
+          </div>
+        </div>
+      ) : !ask ? (
+        <div className="row wrap" style={{ gap: 8 }}>
           <button className="btn sm" onClick={() => setAsk(true)}>
             Aggiungi le ricette di prova
+          </button>
+          <button className="btn sm ghost" onClick={() => setAskDel(true)}>
+            <Icon name="trash" /> Elimina le ricette di prova
           </button>
         </div>
       ) : (

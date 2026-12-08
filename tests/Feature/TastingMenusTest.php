@@ -225,5 +225,24 @@ class TastingMenusTest extends TestCase
         // seconda volta: niente doppioni
         $again = $this->ok($sa->post("/api/platform/companies/{$this->company}/demo-menu-recipes"));
         $this->assertSame([0, 0, 16], [$again['recipes'], $again['products'], count($again['skipped'])]);
+
+        // NUOVO (D55) — «Elimina le ricette di prova»: via solo quelle rimaste come create
+        $DB = \Illuminate\Support\Facades\DB::class;
+        $tira = $DB::table('recipes')->where('company_id', $this->company)->where('title', 'Tiramisù')->first();
+        $cur = $this->ok($this->a->get("/api/recipes/{$tira->id}"));
+        $rev = $cur['revision'];
+        $rev['components'][0]['quantity'] = '600'; // il cliente ha cambiato il mascarpone: ora è sua
+        $this->ok($this->a->put("/api/recipes/{$tira->id}", ['lockVersion' => $cur['lockVersion'], 'code' => $cur['code'], 'description' => $cur['description'] ?? null, 'title' => 'Tiramisù', 'category' => 'Dessert', 'status' => 'active', 'revision' => $rev]));
+        $mine = $this->ok($this->a->post('/api/recipes', ['title' => 'Carbonara di casa', 'category' => 'Primi', 'status' => 'draft', 'revision' => ['portions' => '1', 'components' => []]]))['id'];
+        $this->assertSame(403, $this->a->request('DELETE', "/api/platform/companies/{$this->company}/demo-menu-recipes")->status);
+        $d = $this->ok($sa->request('DELETE', "/api/platform/companies/{$this->company}/demo-menu-recipes"));
+        $this->assertSame([15, 0, ['Tiramisù']], [$d['deleted'], $d['archived'], $d['kept']]);
+        $this->assertGreaterThan(0, $d['products']);
+        $this->assertNotNull($DB::table('recipes')->where('id', $tira->id)->first());
+        $this->assertNotNull($DB::table('recipes')->where('id', $mine)->first());
+        $this->assertSame(0, $DB::table('recipes')->where('company_id', $this->company)->where('title', 'Brasato al Barolo')->count());
+        // i prodotti del tiramisù restano (usati), quelli solo delle ricette eliminate no
+        $this->assertSame(1, $DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Mascarpone')->count());
+        $this->assertSame(0, $DB::table('ingredients')->where('company_id', $this->company)->where('name', 'Cappello del prete di manzo')->count());
     }
 }
