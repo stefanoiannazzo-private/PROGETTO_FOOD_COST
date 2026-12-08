@@ -85,7 +85,7 @@ export default function RecipesPage() {
           </>
         }
       />
-      <ChangedListBanner type="recipe" />
+      <ChangedListBanner type="recipe" active={state.filters.changed === '1'} onToggle={(on) => update({ filters: { ...state.filters, changed: on ? '1' : 'all' } })} />
       <DataTable
         columns={columns}
         query={query}

@@ -165,7 +165,7 @@ export default function IngredientsPage() {
         }
       />
       <datalist id="ingredient-categories">{cats.data?.data.map((c) => <option key={c} value={c} />)}</datalist>
-      <ChangedListBanner type="ingredient" />
+      <ChangedListBanner type="ingredient" active={state.filters.changed === '1'} onToggle={(on) => update({ filters: { ...state.filters, changed: on ? '1' : 'all' } })} />
       {/* NUOVO: stesso articolo dello stesso fornitore scritto in modi diversi */}
       {dupGroups > 0 ? (
         <div className="alert warn" style={{ marginBottom: 12 }}>

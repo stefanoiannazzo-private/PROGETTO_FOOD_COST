@@ -32,6 +32,7 @@ final class RecipeController extends Controller
         $q = $this->parseQuery($req, Schemas::listQuery([
             'status' => S::enum(['draft', 'active', 'archived', 'all'])->default('all'),
             'completeness' => S::enum(['all', 'complete', 'incomplete'])->default('all'),
+            'changed' => S::enum(['all', '1'])->default('all'), // NUOVO: solo le ricette con il costo variato non ancora viste
         ]));
         $cid = $ctx->companyId();
         $showCosts = $ctx->can('costs.read');
@@ -56,6 +57,9 @@ final class RecipeController extends Controller
         if (! empty($q['q'])) {
             $pat = Row::like($q['q']);
             $query->where(fn ($w) => $w->whereRaw(Row::likeSql('r.title'), [$pat])->orWhereRaw(Row::likeSql('r.code'), [$pat]));
+        }
+        if ($showCosts && $q['changed'] === '1') {
+            $query->whereIn('r.id', array_column(ChangeAlerts::unseen($cid, $ctx->userId())['recipes'], 'id') ?: ['-']);
         }
         if ($showCosts && $q['completeness'] === 'complete') {
             $query->where('k.complete', 1);

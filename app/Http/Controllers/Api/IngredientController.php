@@ -109,6 +109,7 @@ final class IngredientController extends Controller
             'favorite' => S::enum(['all', '1'])->default('all'),
             // NUOVO (D48): prodotti «Da completare» dopo l'importazione automatica delle fatture
             'review' => S::enum(['all', '1'])->default('all'),
+            'changed' => S::enum(['all', '1'])->default('all'), // NUOVO: solo i prodotti con il prezzo variato non ancora visti
             // NUOVO: completi / con qualcosa che manca (prezzo, categoria, peso del pezzo o avviso «Da completare»)
             'state' => S::enum(['all', 'ok', 'incomplete'])->default('all'),
             // NUOVO (R32): tipo di prodotto
@@ -146,6 +147,9 @@ final class IngredientController extends Controller
         }
         if ($q['favorite'] === '1') {
             $query->where('i.favorite', 1);
+        }
+        if ($q['changed'] === '1' && $ctx->can('costs.read')) {
+            $query->whereIn('i.id', array_column(ChangeAlerts::unseen($cid, $ctx->userId())['ingredients'], 'id') ?: ['-']);
         }
         if ($q['review'] === '1') {
             $query->whereNotNull('i.review_notes');

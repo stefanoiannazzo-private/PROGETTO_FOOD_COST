@@ -44,6 +44,10 @@ class ChangeAlertsTest extends TestCase
         $u = $this->ok($this->b->get('/api/alerts'));
         $this->assertEqualsCanonicalizing([$this->impasto, $this->pizza], array_column($u['recipes'], 'id'));
         $this->assertSame([$this->farina], array_column($u['ingredients'], 'id'));
+        // NUOVO: filtro «Mostra solo questi» negli elenchi
+        $this->assertEqualsCanonicalizing([$this->impasto, $this->pizza], array_column($this->ok($this->b->get('/api/recipes?changed=1'))['data'], 'id'));
+        $this->assertSame([$this->farina], array_column($this->ok($this->b->get('/api/ingredients?changed=1'))['data'], 'id'));
+        $this->assertSame([], $this->ok($this->a->get('/api/ingredients?changed=1'))['data'], 'chi ha cambiato il prezzo lo ha già visto');
 
         $r = $this->ok($this->b->get("/api/recipes/{$this->pizza}"));
         $ch = $r['changes'][0];

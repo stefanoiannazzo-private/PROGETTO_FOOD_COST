@@ -58,31 +58,54 @@ export function ChangedBadge({ changed, type }: { changed: boolean; type: AlertT
   )
 }
 
-/** Riquadro in cima agli elenchi: quante ricette/prodotti sono cambiati e "segna tutte come viste". */
-export function ChangedListBanner({ type }: { type: AlertType }) {
+/**
+ * Riquadro in cima agli elenchi: quante ricette/prodotti sono cambiati, «Mostra solo questi» (filtro) e "segna tutte come viste".
+ * NUOVO: con `active`/`onToggle` il riquadro filtra l'elenco sulle sole variazioni non ancora viste.
+ */
+export function ChangedListBanner({ type, active = false, onToggle }: { type: AlertType; active?: boolean; onToggle?: (on: boolean) => void }) {
   const q = useAlerts()
   const qc = useQueryClient()
   const n = (type === 'recipe' ? q.data?.recipes : q.data?.ingredients)?.length ?? 0
-  if (!n) return null
-  const what = type === 'recipe' ? (n === 1 ? 'ricetta ha' : 'ricette hanno') : n === 1 ? 'prodotto ha' : 'prodotti hanno'
+  const rec = type === 'recipe'
+  if (!n && !active) return null
+  if (!n && active) {
+    return (
+      <div className="alert info chg-list" style={{ marginBottom: 12 }}>
+        <Icon name="check" />
+        <div className="grow">{rec ? 'Hai visto tutte le ricette con il costo variato.' : 'Hai visto tutti i prodotti con il prezzo variato.'}</div>
+        <button className="btn sm" onClick={() => onToggle?.(false)}>
+          {rec ? 'Mostra tutte le ricette' : 'Mostra tutti i prodotti'}
+        </button>
+      </div>
+    )
+  }
+  const what = rec ? (n === 1 ? 'ricetta ha' : 'ricette hanno') : n === 1 ? 'prodotto ha' : 'prodotti hanno'
   return (
     <div className="alert warn chg-list" style={{ marginBottom: 12 }}>
       <Icon name="alert" />
       <div className="grow">
         <strong>
-          {n} {what} {type === 'recipe' ? 'il costo cambiato' : 'il prezzo cambiato'}
+          {n} {what} {rec ? 'il costo cambiato' : 'il prezzo cambiato'}
         </strong>{' '}
-        {type === 'recipe' ? 'dall’ultima volta che le hai aperte: sono segnate con' : 'dall’ultima volta che li hai aperti: sono segnati con'} «{type === 'recipe' ? 'Costo variato' : 'Prezzo variato'}». {type === 'recipe' ? 'Aprile' : 'Aprili'} per vedere cosa è cambiato.
+        {rec ? 'dall’ultima volta che le hai aperte: sono segnate con' : 'dall’ultima volta che li hai aperti: sono segnati con'} «{rec ? 'Costo variato' : 'Prezzo variato'}». {rec ? 'Aprile' : 'Aprili'} per vedere cosa è cambiato.
       </div>
-      <button
-        className="btn sm"
-        onClick={async () => {
-          await api.post('/alerts/seen', { type })
-          qc.invalidateQueries({ queryKey: ['alerts'] })
-        }}
-      >
-        {type === 'recipe' ? 'Segna tutte come viste' : 'Segna tutti come visti'}
-      </button>
+      <div className="row wrap" style={{ gap: 6 }}>
+        {onToggle ? (
+          <button className={`btn sm${active ? '' : ' primary'}`} onClick={() => onToggle(!active)} aria-pressed={active}>
+            {active ? (rec ? 'Mostra tutte' : 'Mostra tutti') : rec ? (n === 1 ? 'Mostra solo questa' : 'Mostra solo queste') : n === 1 ? 'Mostra solo questo' : 'Mostra solo questi'}
+          </button>
+        ) : null}
+        <button
+          className="btn sm"
+          onClick={async () => {
+            await api.post('/alerts/seen', { type })
+            qc.invalidateQueries({ queryKey: ['alerts'] })
+            onToggle?.(false)
+          }}
+        >
+          {rec ? 'Segna tutte come viste' : 'Segna tutti come visti'}
+        </button>
+      </div>
     </div>
   )
 }
