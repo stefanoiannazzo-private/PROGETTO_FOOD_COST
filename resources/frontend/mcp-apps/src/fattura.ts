@@ -3,6 +3,27 @@ import { call, date, errorBox, esc, eur, header, num, on, start, type Ctx, type 
 
 let inv: Data | null = null
 const changes: Record<number, Data> = {}
+// NUOVO (D56) — codice dell'anteprima: si registra solo dopo averla vista, con le stesse righe
+let code = ''
+let codeKey = ''
+
+function righeOf(): Data[] {
+  return Object.entries(changes).map(([n, c]) => {
+    const line = inv?.righe.find((l: Data) => l.n === Number(n))
+    const r: Data = { n: Number(n), azione: c.azione }
+    if (c.azione === 'esistente') r.prodotto_id = c.prodotto_id ?? line?.prodotto?.id
+    if (c.azione === 'nuovo') {
+      r.categoria = c.categoria ?? line?.nuovo?.categoria ?? undefined
+      if (c.peso_pezzo) {
+        r.peso_pezzo = c.peso_pezzo
+        r.unita_pezzo = 'g'
+      }
+    }
+    return r
+  })
+}
+
+const ready = (): boolean => !!code && codeKey === JSON.stringify(righeOf())
 
 function drop(msg = ''): string {
   return `${header('Carica una fattura', 'File XML della fattura elettronica, anche firmato (.p7m) o in un archivio .zip')}
@@ -29,7 +50,9 @@ function view(f: Data, msg = '', saved = false): string {
   h += `<datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`
   h += `<table><thead><tr><th>Riga</th><th class="n">Totale</th><th class="n">Cosa fare</th></tr></thead><tbody>${f.righe.map((l: Data) => lineRow(l)).join('')}</tbody></table>`
   if (msg) h += `<div class="alert warn">${esc(msg)}</div>`
-  h += `<div class="row" style="margin-top:12px"><button class="primary" data-action="save">Registra i prezzi</button><span class="faint">alla data della fattura</span></div>`
+  h += ready()
+    ? `<div class="row" style="margin-top:12px"><button class="primary" data-action="save">Conferma la registrazione</button><span class="faint">controlla le righe: i prezzi si registrano alla data della fattura</span></div>`
+    : `<div class="row" style="margin-top:12px"><button class="primary" data-action="save">Registra i prezzi</button><span class="faint">alla data della fattura</span></div>`
   return h
 }
 
@@ -43,6 +66,13 @@ void start('Fattura', (d, ctx) => {
   }
   if (d.fattura) {
     inv = d.fattura
+    if (Array.isArray(ctx.args?.righe) && !Object.keys(changes).length) {
+      for (const r of ctx.args.righe as Data[]) changes[Number(r.n)] = { ...r, peso_pezzo: r.peso_pezzo }
+    }
+    if (d.codice_conferma && !d.salvato) {
+      code = String(d.codice_conferma)
+      codeKey = JSON.stringify(righeOf())
+    }
     return view(inv!, d.salvato ? ctx.text.replace(/^Fatto: fattura registrata\.\s*/, '') : d.anteprima && inv!.da_completare ? ctx.text : '', !!d.salvato)
   }
   return errorBox(ctx)
@@ -83,21 +113,10 @@ on('save', async (el, ctx: Ctx) => {
   if (!inv) return
   ;(el as HTMLButtonElement).disabled = true
   el.textContent = 'Registro…'
-  const righe = Object.entries(changes).map(([n, c]) => {
-    const line = inv!.righe.find((l: Data) => l.n === Number(n))
-    const r: Data = { n: Number(n), azione: c.azione }
-    if (c.azione === 'esistente' && line?.prodotto) r.prodotto_id = line.prodotto.id
-    if (c.azione === 'nuovo') {
-      r.categoria = c.categoria ?? line?.nuovo?.categoria ?? undefined
-      if (c.peso_pezzo) {
-        r.peso_pezzo = c.peso_pezzo
-        r.unita_pezzo = 'g'
-      }
-    }
-    return r
-  })
+  const righe = righeOf()
+  const confirm = ready()
   try {
-    const d = await call(ctx, 'conferma_fattura', { fattura_id: inv.id, righe, conferma: true })
+    const d = await call(ctx, 'conferma_fattura', confirm ? { fattura_id: inv.id, righe, conferma: true, codice_conferma: code } : { fattura_id: inv.id, righe })
     ctx.text = d._text ?? ''
     ctx.rerender(d)
     try {

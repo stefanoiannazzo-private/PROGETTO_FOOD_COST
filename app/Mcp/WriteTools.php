@@ -17,7 +17,15 @@ final class WriteTools
 {
     private const UUID = ['type' => 'string', 'pattern' => '^[0-9a-fA-F-]{36}$'];
 
-    private const CONFIRM = ['type' => 'boolean', 'description' => 'true per salvare. Senza, lo strumento restituisce solo l’anteprima e non salva nulla.'];
+    private const CONFIRM = ['type' => 'boolean', 'description' => 'true per salvare, solo dopo che la persona ha visto l’anteprima e ha risposto di sì. Senza, lo strumento restituisce solo l’anteprima e non salva nulla.'];
+
+    private const CODE = ['type' => 'string', 'description' => 'Il codice_conferma restituito dall’anteprima: obbligatorio con conferma=true. Si ottiene solo chiamando prima lo strumento senza conferma.'];
+
+    /** NUOVO (D56) — secondi minimi tra anteprima e conferma: chi conferma deve aver avuto il tempo di leggerla. */
+    public const MIN_WAIT = 4;
+
+    /** NUOVO (D56) — validità del codice di conferma (secondi). */
+    public const MAX_AGE = 1800;
 
     private const COMPONENT = ['type' => 'object', 'properties' => [
         'prodotto_id' => self::UUID + ['description' => 'Prodotto (da cerca_prodotti)'],
@@ -38,7 +46,7 @@ final class WriteTools
                     'contenuto_confezione' => ['type' => 'number', 'exclusiveMinimum' => 0, 'description' => 'Facoltativo: contenuto della confezione pagata, se diversa da quella registrata'],
                     'unita_confezione' => ['type' => 'string', 'enum' => ['g', 'kg', 'ml', 'cl', 'l', 'pz']],
                     'fonte' => ['type' => 'string', 'description' => 'Facoltativo: es. «fattura 123», «listino ottobre»'],
-                    'conferma' => self::CONFIRM,
+                    'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE,
                 ], 'required' => ['prodotto_id', 'prezzo']],
                 fn (Api $api, array $a) => self::addPrice($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html', perms: ['ingredients.manage', 'costs.read']),
 
@@ -55,7 +63,7 @@ final class WriteTools
                     'peso_pezzo_g' => ['type' => 'number', 'exclusiveMinimum' => 0, 'description' => 'Peso (o ml) di un pezzo: per «pezzo» e per confezioni a pezzi'],
                     'prezzo' => ['type' => 'number', 'minimum' => 0, 'description' => 'Facoltativo: prezzo senza IVA (al kg, al litro, al pezzo o della confezione)'],
                     'data_prezzo' => ['type' => 'string', 'format' => 'date'],
-                    'conferma' => self::CONFIRM,
+                    'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE,
                 ], 'required' => ['nome', 'categoria', 'fornitore', 'come_si_paga']],
                 fn (Api $api, array $a) => self::createProduct($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html', perms: ['ingredients.manage']),
 
@@ -67,7 +75,7 @@ final class WriteTools
                     'istruzioni' => ['type' => 'string'],
                     'prezzo_menu' => ['type' => 'number', 'minimum' => 0, 'description' => 'Facoltativo, IVA inclusa (solo amministratore)'],
                     'iva_percento' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'default' => 10],
-                    'conferma' => self::CONFIRM,
+                    'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE,
                 ], 'required' => ['titolo', 'componenti']],
                 fn (Api $api, array $a) => self::createRecipe($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html', perms: ['recipes.manage']),
 
@@ -78,12 +86,12 @@ final class WriteTools
                     'aggiungi' => ['type' => 'array', 'items' => self::COMPONENT],
                     'cambia' => ['type' => 'array', 'items' => self::COMPONENT, 'description' => 'Componenti già presenti (stesso prodotto_id o ricetta_id) con la nuova quantità'],
                     'togli' => ['type' => 'array', 'items' => self::UUID, 'description' => 'prodotto_id o ricetta_id da togliere'],
-                    'conferma' => self::CONFIRM,
+                    'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE,
                 ], 'required' => ['ricetta_id']],
                 fn (Api $api, array $a) => self::editRecipe($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html', perms: ['recipes.manage']),
 
             new Tool('imposta_prezzo_menu', 'Prezzo in menu', 'Imposta il prezzo in menu (IVA inclusa) di una ricetta: cambia food cost %, margine e pareggio. Solo per l’amministratore. Prima mostra l’anteprima.',
-                ['properties' => ['ricetta_id' => self::UUID, 'prezzo_con_iva' => ['type' => 'number', 'minimum' => 0], 'iva_percento' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'default' => 10], 'conferma' => self::CONFIRM],
+                ['properties' => ['ricetta_id' => self::UUID, 'prezzo_con_iva' => ['type' => 'number', 'minimum' => 0], 'iva_percento' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'default' => 10], 'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE],
                     'required' => ['ricetta_id', 'prezzo_con_iva']],
                 fn (Api $api, array $a) => self::menuPrice($api, $a), readOnly: false, ui: 'ui://ricettaquadra/anteprima.html'),
 
@@ -106,20 +114,77 @@ final class WriteTools
                         'contenuto_confezione' => ['type' => 'number'], 'unita_confezione' => ['type' => 'string', 'enum' => ['g', 'kg', 'ml', 'cl', 'l', 'pz']],
                         'peso_pezzo' => ['type' => 'number'], 'unita_pezzo' => ['type' => 'string', 'enum' => ['g', 'ml']],
                     ], 'required' => ['n', 'azione']]],
-                    'conferma' => self::CONFIRM,
+                    'conferma' => self::CONFIRM, 'codice_conferma' => self::CODE,
                 ], 'required' => ['fattura_id']],
                 fn (Api $api, array $a) => self::confirmInvoice($api, $a), readOnly: false, ui: 'ui://ricettaquadra/fattura.html', perms: ['imports.manage', 'ingredients.manage', 'costs.read']),
         ];
     }
 
-    private static function preview(string $what, array $data, string $text): ToolResult
+    private static function preview(string $what, array $data, string $text, ?string $code = null, string $note = ''): ToolResult
     {
-        return new ToolResult("ANTEPRIMA: nulla è stato salvato. {$text}\nPer salvare, lo stesso strumento accetta gli stessi parametri con conferma=true.", ['anteprima' => true, 'azione' => $what, ...$data]);
+        $data = [...$data, 'codice_conferma' => $code];
+        $how = $code ? "Mostra l’anteprima alla persona e aspetta la sua risposta. Solo dopo un «sì» esplicito, in un messaggio successivo, richiama lo stesso strumento con gli stessi parametri, conferma=true e codice_conferma={$code}."
+            : 'Per salvare servono prima i dati mancanti.';
+
+        return new ToolResult(trim("ANTEPRIMA: nulla è stato salvato. {$note} {$text}")."\n{$how}", ['anteprima' => true, 'azione' => $what, ...$data]);
     }
 
     private static function confirmed(array $a): bool
     {
         return ($a['conferma'] ?? false) === true || ($a['conferma'] ?? null) === 'true';
+    }
+
+    /**
+     * NUOVO (D56) — la conferma vale solo con il codice di un'anteprima della stessa persona, stesso strumento e stessi
+     * parametri, data da almeno MIN_WAIT secondi: l'assistente non può salvare con una sola chiamata né subito dopo
+     * l'anteprima, senza che la persona l'abbia vista. Senza stato: il codice è firmato con la chiave dell'app.
+     * Restituisce null se si può salvare, altrimenti l'anteprima da mostrare.
+     */
+    private static function gate(string $what, Api $api, array $a, array $data, string $text): ?ToolResult
+    {
+        $now = now()->getTimestamp();
+        $fresh = self::code($what, $api, $a, $now);
+        if (! self::confirmed($a)) {
+            return self::preview($what, $data, $text, $fresh);
+        }
+        $given = (string) ($a['codice_conferma'] ?? '');
+        if (! preg_match('/^(\d{9,11})-([0-9a-f]{16})$/', $given, $m) || ! hash_equals(self::code($what, $api, $a, (int) $m[1]), $given)) {
+            return self::preview($what, $data, $text, $fresh, 'Per salvare serve il codice di un’anteprima già mostrata alla persona con questi stessi parametri.');
+        }
+        $age = $now - (int) $m[1];
+        if ($age < self::MIN_WAIT) {
+            return self::preview($what, $data, $text, $given, 'La persona non ha ancora avuto modo di vedere l’anteprima.');
+        }
+        if ($age > self::MAX_AGE) {
+            return self::preview($what, $data, $text, $fresh, 'L’anteprima precedente è scaduta: eccola aggiornata.');
+        }
+
+        return null;
+    }
+
+    private static function code(string $what, Api $api, array $a, int $issued): string
+    {
+        $auth = $api->auth();
+        $args = $a;
+        unset($args['conferma'], $args['codice_conferma']);
+        $payload = implode('|', [$what, $auth->userId(), $auth->companyId(), $issued, json_encode(self::canon($args))]);
+
+        return $issued.'-'.substr(hash_hmac('sha256', $payload, (string) config('app.key')), 0, 16);
+    }
+
+    /** Parametri in forma canonica: chiavi ordinate, numeri senza zeri superflui, valori vuoti tolti. */
+    private static function canon(mixed $v): mixed
+    {
+        if (is_array($v)) {
+            $v = array_filter($v, fn ($x) => $x !== null && $x !== '' && $x !== []);
+            if (! array_is_list($v)) {
+                ksort($v);
+            }
+
+            return array_map(fn ($x) => self::canon($x), $v);
+        }
+
+        return is_int($v) || is_float($v) || (is_string($v) && is_numeric($v)) ? self::dec($v) : $v;
     }
 
     private static function dec(mixed $v): string
@@ -162,8 +227,8 @@ final class WriteTools
         if ($data['variazione_percento'] !== null && abs($data['variazione_percento']) >= 50) {
             $txt .= ' ATTENZIONE: variazione molto grande, controlla che la confezione sia giusta.';
         }
-        if (! self::confirmed($a)) {
-            return self::preview('registra_prezzo', $data, $txt);
+        if ($gate = self::gate('registra_prezzo', $api, $a, $data, $txt)) {
+            return $gate;
         }
         $body = ['packagePrice' => self::dec($price), 'validFrom' => $date, 'source' => isset($a['fonte']) ? mb_substr((string) $a['fonte'], 0, 120) : 'Assistente AI'];
         if (isset($a['contenuto_confezione']) || isset($a['unita_confezione'])) {
@@ -226,8 +291,8 @@ final class WriteTools
         $txt = "Nuovo prodotto «{$body['name']}» ({$body['category']}, {$body['supplier']}), ".($how === 'confezione' ? 'a confezione '.Fmt::num($body['packageContent'], 3).' '.$body['packageUnit'] : 'pagato '.['kg' => 'al kg', 'litro' => 'al litro', 'pezzo' => 'al pezzo'][$how])
             .($unitPrice !== null ? ', prezzo '.Fmt::eur($a['prezzo']).' ('.Fmt::eur($unitPrice).'/'.$base.')' : ', senza prezzo').'.'
             .($dups ? ' Ci sono già prodotti simili: '.implode(', ', array_map(fn ($d) => $d['nome'].' ('.($d['fornitore'] ?? '—').')', $dups)).' — chiedi se non è meglio usare uno di quelli.' : '');
-        if (! self::confirmed($a)) {
-            return self::preview('crea_prodotto', $data, $txt);
+        if ($gate = self::gate('crea_prodotto', $api, $a, $data, $txt)) {
+            return $gate;
         }
         $out = $api->post('/ingredients', $body);
 
@@ -284,8 +349,8 @@ final class WriteTools
             .($cost ? ' Costo ingredienti '.Fmt::eur($cost['totale']).($cost['porzione'] !== null ? ', '.Fmt::eur($cost['porzione']).' a porzione' : '').($cost['completo'] ? '' : ' (incompleto: '.implode('; ', array_slice($cost['avvisi'], 0, 3)).')').'.' : '')
             .($menu && isset($menu['food_cost_percento']) ? ' Food cost con prezzo '.Fmt::eur($menu['con_iva']).': '.Fmt::pct($menu['food_cost_percento']).'.' : '')
             .' Manodopera, strumenti e fasi si aggiungono poi nell’app.';
-        if (! self::confirmed($a)) {
-            return self::preview('crea_ricetta', $data, $txt);
+        if ($gate = self::gate('crea_ricetta', $api, $a, $data, $txt)) {
+            return $gate;
         }
         $out = $api->post('/recipes', ['title' => $title, 'category' => $a['categoria'] ?? null, 'status' => 'draft', 'revision' => $rev]);
         if ($menu) {
@@ -369,8 +434,8 @@ final class WriteTools
         $txt = "Modifiche a «{$d['title']}»: ".implode('; ', $changes).'.'
             .($before && $after ? ' Costo '.Fmt::eur($before['totale']).' → '.Fmt::eur($after['totale']).($after['porzione'] !== null ? ' ('.Fmt::eur($before['porzione']).' → '.Fmt::eur($after['porzione']).' a porzione)' : '').'.' : '')
             .($data['usata_in'] ? ' Cambia anche il costo di: '.implode(', ', $data['usata_in']).'.' : '');
-        if (! self::confirmed($a)) {
-            return self::preview('modifica_ricetta', $data, $txt);
+        if ($gate = self::gate('modifica_ricetta', $api, $a, $data, $txt)) {
+            return $gate;
         }
         $api->put('/recipes/'.$d['id'], ['code' => $d['code'], 'title' => $title, 'category' => $d['category'], 'description' => $d['description'], 'lockVersion' => (int) $d['lockVersion'], 'revision' => $rev]);
 
@@ -404,8 +469,8 @@ final class WriteTools
             'dopo' => ['con_iva' => round($gross, 2), 'iva_percento' => $vat, 'netto' => round($net, 2), 'food_cost_percento' => $portion && $net > 0 ? round($portion / $net * 100, 1) : null, 'margine_porzione' => $portion !== null ? round($net - $portion, 2) : null]];
         $txt = "Prezzo in menu di «{$d['title']}»: ".($s['prezzo_menu'] ? Fmt::eur($s['prezzo_menu']['con_iva']).' → ' : '').Fmt::eur($gross).' IVA '.Fmt::num($vat).'% inclusa'
             .($data['dopo']['food_cost_percento'] !== null ? ', food cost '.($s['prezzo_menu']['food_cost_percento'] ?? null ? Fmt::pct($s['prezzo_menu']['food_cost_percento']).' → ' : '').Fmt::pct($data['dopo']['food_cost_percento']).', margine '.Fmt::eur($data['dopo']['margine_porzione']).' a porzione' : '').'.';
-        if (! self::confirmed($a)) {
-            return self::preview('imposta_prezzo_menu', $data, $txt);
+        if ($gate = self::gate('imposta_prezzo_menu', $api, $a, $data, $txt)) {
+            return $gate;
         }
         $api->put('/profitability/prices/'.$d['id'], ['menuPrice' => self::dec($gross), 'vatPercent' => self::dec($vat)]);
 
@@ -547,8 +612,8 @@ final class WriteTools
             return new ToolResult($txt.' Prima di registrare servono dei dati per queste righe: '.implode('; ', array_map(fn ($l) => "riga {$l['n']} «".mb_substr($l['descrizione'], 0, 50).'»: '.implode(', ', $l['mancano']), $miss))
                 .'. Chiedili alla persona e richiama conferma_fattura con «righe».', ['anteprima' => true, 'azione' => 'conferma_fattura', 'fattura' => $view]);
         }
-        if (! self::confirmed($a)) {
-            return self::preview('conferma_fattura', ['fattura' => $view], $txt);
+        if ($gate = self::gate('conferma_fattura', $api, $a, ['fattura' => $view], $txt)) {
+            return $gate;
         }
         $res = $api->post('/supplier-invoices/'.$inv['id'].'/confirm', ['lines' => array_column(self::plan($inv, $a['righe'] ?? []), 'api')]);
 

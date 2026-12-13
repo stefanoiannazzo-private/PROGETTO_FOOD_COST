@@ -52,10 +52,12 @@ function body(d: Data): string {
 }
 
 let lastAction = ''
+let lastCode = ''
 
 void start('Anteprima', (d, ctx) => {
   if (!d) return errorBox(ctx)
   lastAction = String(d.azione ?? '')
+  lastCode = String(d.codice_conferma ?? '')
   const title = TITLES[d.azione] ?? 'Modifica'
   if (d.salvato) return header(title, '<span class="pill ok">salvato ✓</span>', openButton(d.link)) + body(d)
   return `${header(title, '<span class="pill warn">anteprima · non ancora salvato</span>')}${body(d)}
@@ -67,7 +69,7 @@ on('confirm', async (el, ctx: Ctx) => {
   el.innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-2px"></span> Salvo…'
   try {
     if (!lastAction) throw new Error('Operazione sconosciuta: conferma in chat.')
-    const d = await call(ctx, lastAction, { ...ctx.args, conferma: true })
+    const d = await call(ctx, lastAction, { ...ctx.args, conferma: true, codice_conferma: lastCode })
     ctx.rerender(d)
     try {
       await ctx.app.updateModelContext({ content: [{ type: 'text', text: `La persona ha confermato dalla scheda: ${d._text ?? 'salvato'}` }] })

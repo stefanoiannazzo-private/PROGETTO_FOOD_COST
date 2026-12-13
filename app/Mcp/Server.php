@@ -48,7 +48,7 @@ final class Server
 Ricetta Quadra calcola il costo dei piatti di un ristorante (ingredienti, manodopera, energia) e quanti piatti servono per andare in pari. Dati in italiano, importi in euro.
 - I prezzi dei prodotti sono senza IVA; i prezzi in menu sono con IVA.
 - Gli strumenti che lavorano su un prodotto o una ricetta vogliono l'id restituito da cerca_prodotti o cerca_ricette.
-- Gli strumenti che modificano dati, senza conferma=true, restituiscono solo un'anteprima e non salvano nulla.
+- Gli strumenti che modificano dati restituiscono prima un'anteprima, con un codice_conferma, e non salvano nulla. Per salvare servono conferma=true e quel codice, dopo il «sì» della persona.
 - I dati e le azioni disponibili dipendono dal ruolo della persona collegata e dalla licenza del locale.
 TXT;
     }
