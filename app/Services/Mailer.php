@@ -24,15 +24,24 @@ final class Mailer
      * @return 'sent'|'outbox'
      * NUOVO (D40): $opts['button'] = ['label' => …, 'url' => …] aggiunge una versione HTML con un pulsante (il testo semplice resta).
      * NUOVO (D45): $opts['attachments'] = [['name' => 'menu.pdf', 'data' => bytes, 'mime' => 'application/pdf'], …]
+     * NUOVO (D57): $opts['reply_to'] = ['email' => …, 'name' => …] e $opts['cc'] = email in copia.
      */
     public static function send(string $to, string $subject, string $body, array $opts = []): string
     {
         $html = isset($opts['button']) ? self::html($body, $opts['button']['label'], $opts['button']['url']) : null;
         $files = array_values(array_filter($opts['attachments'] ?? [], fn ($a) => isset($a['name'], $a['data']) && $a['data'] !== ''));
+        $replyTo = $opts['reply_to'] ?? null;
+        $cc = $opts['cc'] ?? null;
         if (self::configured()) {
             try {
-                Mail::send([], [], function ($m) use ($to, $subject, $body, $html, $files) {
+                Mail::send([], [], function ($m) use ($to, $subject, $body, $html, $files, $replyTo, $cc) {
                     $m->to($to)->subject($subject);
+                    if ($replyTo) {
+                        $m->replyTo($replyTo['email'], $replyTo['name'] ?? null);
+                    }
+                    if ($cc) {
+                        $m->cc($cc);
+                    }
                     if ($html !== null) {
                         $m->html($html)->text($body);
                     } else {
@@ -58,7 +67,8 @@ final class Mailer
         $stamp = str_replace([':', '.'], '-', gmdate('Y-m-d\TH:i:s').'.'.substr((string) microtime(), 2, 3).'Z');
         $file = $dir.'/'.$stamp.'-'.preg_replace('/[^a-z0-9@.]/i', '_', $to).'.eml';
         $list = $files ? "\n--- Allegati ---\n".implode("\n", array_map(fn ($f) => $f['name'].' ('.strlen($f['data']).' byte)', $files))."\n" : '';
-        file_put_contents($file, "To: {$to}\nSubject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n".($html !== null ? "\n--- HTML ---\n{$html}\n" : '').$list);
+        $extra = ($replyTo ? "Reply-To: {$replyTo['email']}\n" : '').($cc ? "Cc: {$cc}\n" : '');
+        file_put_contents($file, "To: {$to}\n{$extra}Subject: {$subject}\nContent-Type: text/plain; charset=utf-8\n\n{$body}\n".($html !== null ? "\n--- HTML ---\n{$html}\n" : '').$list);
         @chmod($file, 0600);
         foreach ($files as $i => $f) {
             $att = substr($file, 0, -4).'-'.($i + 1).'-'.preg_replace('/[^a-z0-9.-]/i', '_', $f['name']);

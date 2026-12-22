@@ -34,6 +34,8 @@ final class Permissions
         // NUOVO (D43): Agenda
         'agenda.read' => 'Consultare prenotazioni e clienti',
         'agenda.manage' => 'Inserire e modificare prenotazioni e clienti',
+        // NUOVO (D57): ordini ai fornitori
+        'purchases.manage' => 'Comporre e inviare ordini ai fornitori',
     ];
 
     public const ROLE_PERMISSIONS = [
@@ -44,7 +46,7 @@ final class Permissions
     ];
 
     /** Permessi concedibili oltre al ruolo. */
-    public const GRANTABLE = ['costs.read', 'salaries.read', 'tariffs.read', 'tariffs.manage', 'employees.read', 'employees.manage', 'imports.manage', 'ingredients.manage', 'snapshots.create', 'orders.take', 'orders.kitchen', 'orders.manage', 'sales.read', 'agenda.read', 'agenda.manage'];
+    public const GRANTABLE = ['costs.read', 'salaries.read', 'tariffs.read', 'tariffs.manage', 'employees.read', 'employees.manage', 'imports.manage', 'ingredients.manage', 'snapshots.create', 'orders.take', 'orders.kitchen', 'orders.manage', 'sales.read', 'agenda.read', 'agenda.manage', 'purchases.manage'];
 
     public static function all(): array
     {

@@ -64,6 +64,7 @@ const paths: Record<string, string> = {
   // NUOVO: promotori (referral)
   gift: 'M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z',
   trend: 'M3 3v18h18M7 15l4-4 3 3 6-6M15 8h5v5',
+  truck: 'M3 6h11v10H3zM14 9h4l3 3.5V16h-7M7.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', // NUOVO (D57)
   utensils: 'M6 2v8M4 2v5a2 2 0 0 0 4 0V2M6 10v12M18 2c-2.2 1-3.5 3.6-3.5 7.5H18V22', // NUOVO (D45)
 }
 export function Icon({ name, size = 16 }: { name: keyof typeof paths | string; size?: number }) {

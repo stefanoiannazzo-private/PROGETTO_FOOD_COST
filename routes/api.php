@@ -245,6 +245,14 @@ Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index']);
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'upload']);
 Route::post('/supplier-invoices/quick/plan', [SupplierInvoiceController::class, 'quickPlan']); // NUOVO (D46)
 Route::post('/supplier-invoices/quick/apply', [SupplierInvoiceController::class, 'quickApply']);
+// NUOVO (D57): ordini ai fornitori e anagrafica fornitori
+Route::get('/purchase-orders/catalog', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'catalog']);
+Route::post('/purchase-orders/send', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'send']);
+Route::get('/purchase-orders', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'index']);
+Route::get('/purchase-orders/{id}', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'show']);
+Route::get('/purchase-orders/{id}/pdf', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'pdf']);
+Route::get('/suppliers', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'suppliers']);
+Route::put('/suppliers', [\App\Http\Controllers\Api\PurchaseOrderController::class, 'saveSupplier']);
 // NUOVO (D49): magazzino
 Route::get('/stock/summary', [\App\Http\Controllers\Api\StockController::class, 'summary']);
 Route::put('/stock/min/{id}', [\App\Http\Controllers\Api\StockController::class, 'minStock']);

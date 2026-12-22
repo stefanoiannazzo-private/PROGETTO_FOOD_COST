@@ -68,6 +68,14 @@ final class Modules
             'api' => ['stock'],
             'pages' => ['/magazzino'],
         ],
+        // NUOVO (D57): ordini ai fornitori via email o PDF, con l'anagrafica dei fornitori
+        'purchasing' => [
+            'label' => 'Ordini fornitori',
+            'description' => 'Ordini ai fornitori dai prodotti già acquistati: quantità a confezioni, riepilogo diviso per fornitore, invio via email o PDF da condividere, storico degli ordini.',
+            'requires' => ['food_cost'],
+            'api' => ['purchase-orders', 'suppliers'],
+            'pages' => ['/ordini-fornitori'],
+        ],
         // NUOVO (D41): Ricetta Quadra dentro Claude, ChatGPT e le altre app compatibili MCP
         'assistant' => [
             'label' => 'Assistente AI',
