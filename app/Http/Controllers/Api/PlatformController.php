@@ -479,6 +479,118 @@ final class PlatformController extends Controller
         ];
     }
 
+    /**
+     * NUOVO (D58) — Prodotti raggruppati: una riga per prodotto con lo STESSO nome e lo STESSO fornitore
+     * (confronto senza maiuscole, accenti e punteggiatura). Nomi diversi = prodotti diversi; fornitore diverso o
+     * mancante = mai insieme. Per ogni gruppo: clienti, statistiche sull'ultimo prezzo normalizzato (€/kg, €/l, €/pz,
+     * separate se le unità sono diverse), dettaglio per cliente e media per agente. I dati dei clienti non cambiano.
+     */
+    public function productGroups(Request $req): array
+    {
+        $this->requirePlatformAdmin($req);
+        $q = $this->parseQuery($req, S::object([
+            'q' => S::string()->trim()->max(100)->optional(),
+            'supplier' => S::string()->trim()->max(120)->optional(),
+            'companyId' => S::uuid()->optional(),
+            'multi' => S::string()->max(5)->optional(),
+            'page' => S::coerceInt(1)->default(1),
+            'pageSize' => S::coerceInt(1, 100)->default(50),
+        ]));
+        $t = Clock::today();
+        $all = DB::table('ingredients as i')->join('companies as c', 'c.id', '=', 'i.company_id')->whereNull('i.archived_at')
+            ->get(['i.id', 'i.code', 'i.name', 'i.category', 'i.supplier', 'i.company_id', 'c.name as company']);
+        $groups = [];
+        foreach ($all as $r) {
+            $sk = self::key($r->supplier);
+            $k = $sk !== '' ? self::key($r->name).'|'.$sk : 'id:'.$r->id;
+            $groups[$k] ??= ['key' => $k, 'names' => [], 'supplier' => $r->supplier, 'category' => $r->category, 'members' => []];
+            $groups[$k]['names'][$r->name] = ($groups[$k]['names'][$r->name] ?? 0) + 1;
+            $groups[$k]['members'][] = $r;
+        }
+        $pat = ! empty($q['q']) ? self::key($q['q']) : '';
+        $sup = ! empty($q['supplier']) ? self::key($q['supplier']) : '';
+        $groups = array_filter($groups, function ($g) use ($q, $pat, $sup) {
+            $companies = array_unique(array_map(fn ($m) => $m->company_id, $g['members']));
+            if (in_array($q['multi'] ?? '', ['1', 'true'], true) && count($companies) < 2) {
+                return false;
+            }
+            if (! empty($q['companyId']) && ! in_array($q['companyId'], $companies, true)) {
+                return false;
+            }
+            if ($sup !== '' && ! str_contains(self::key($g['supplier']), $sup)) {
+                return false;
+            }
+            if ($pat !== '') {
+                foreach ($g['members'] as $m) {
+                    if (str_contains(self::key($m->name), $pat) || str_contains(self::key($m->code), $pat)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return true;
+        });
+        foreach ($groups as &$g) {
+            arsort($g['names']);
+            $g['name'] = (string) array_key_first($g['names']);
+        }
+        unset($g);
+        uasort($groups, fn ($a, $b) => strcmp(self::key($a['name']), self::key($b['name'])) ?: strcmp(self::key($a['supplier']), self::key($b['supplier'])));
+        $total = count($groups);
+        $pageGroups = array_slice(array_values($groups), ($q['page'] - 1) * $q['pageSize'], $q['pageSize']);
+        $ids = [];
+        foreach ($pageGroups as $g) {
+            foreach ($g['members'] as $m) {
+                $ids[] = $m->id;
+            }
+        }
+        $prices = Costing::latestAt('ingredient_prices', 'ingredient_id', $ids, $t, ['ingredient_id', 'package_price', 'package_content', 'package_unit', 'valid_from', 'agent_name', 'supplier']);
+
+        return [
+            'data' => array_map(function ($g) use ($prices) {
+                $members = [];
+                $byUnit = [];
+                $byAgent = [];
+                foreach ($g['members'] as $m) {
+                    $p = $prices[$m->id] ?? null;
+                    $unit = $p ? Units::BASE_UNIT[Units::dimensionOf($p->package_unit)] : null;
+                    $up = $p ? self::unitPrice($p) : null;
+                    $agent = $p && trim((string) $p->agent_name) !== '' ? trim($p->agent_name) : null;
+                    if ($p) {
+                        $byUnit[$unit][] = $up;
+                        $ak = mb_strtolower($agent ?? '').'|'.$unit;
+                        $byAgent[$ak] ??= ['agent' => $agent, 'baseUnit' => $unit, 'values' => [], 'companies' => []];
+                        $byAgent[$ak]['values'][] = $up;
+                        $byAgent[$ak]['companies'][$m->company_id] = true;
+                    }
+                    $members[] = [
+                        'id' => $m->id, 'code' => $m->code, 'name' => $m->name, 'companyId' => $m->company_id, 'company' => $m->company,
+                        'price' => $p ? ['packagePrice' => $p->package_price, 'packageContent' => $p->package_content, 'packageUnit' => $p->package_unit,
+                            'validFrom' => substr((string) $p->valid_from, 0, 10), 'agentName' => $agent, 'unitPrice' => $up, 'baseUnit' => $unit] : null,
+                    ];
+                }
+                usort($members, fn ($a, $b) => ($a['price'] ? 0 : 1) <=> ($b['price'] ? 0 : 1) ?: strcmp((string) ($b['price']['unitPrice'] ?? ''), (string) ($a['price']['unitPrice'] ?? '')) ?: strcmp($a['company'], $b['company']));
+                $stats = [];
+                foreach ($byUnit as $u => $vals) {
+                    $stats[] = ['baseUnit' => $u, ...self::stats($vals)];
+                }
+                usort($stats, fn ($a, $b) => $b['count'] <=> $a['count']);
+                $agents = array_values(array_map(fn ($a) => ['agent' => $a['agent'], 'baseUnit' => $a['baseUnit'], 'avg' => self::stats($a['values'])['avg'],
+                    'count' => count($a['values']), 'companies' => count($a['companies'])], $byAgent));
+                usort($agents, fn ($a, $b) => strcmp((string) $a['avg'], (string) $b['avg']));
+
+                return [
+                    'key' => $g['key'], 'name' => $g['name'], 'variants' => array_keys($g['names']), 'supplier' => $g['supplier'], 'category' => $g['category'],
+                    'companies' => count(array_unique(array_map(fn ($m) => $m['companyId'], $members))), 'products' => count($members),
+                    'stats' => $stats, 'agents' => $agents, 'members' => $members,
+                ];
+            }, $pageGroups),
+            'meta' => ['page' => $q['page'], 'pageSize' => $q['pageSize'], 'total' => $total, 'date' => $t],
+        ];
+    }
+
     /** Fornitori (raggruppati per nome normalizzato) con numero di ristoratori, prodotti e agenti. */
     public function suppliers(Request $req): array
     {

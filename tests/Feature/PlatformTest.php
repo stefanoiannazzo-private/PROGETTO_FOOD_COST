@@ -37,7 +37,7 @@ class PlatformTest extends TestCase
     {
         $this->assertSame(401, $this->client()->get('/api/platform/overview')->status);
         $admin = $this->loginAs('admin.t@example.test');
-        foreach (['/api/platform/overview', '/api/platform/companies', '/api/platform/recipes', '/api/platform/ingredients', '/api/platform/comparison-groups'] as $url) {
+        foreach (['/api/platform/overview', '/api/platform/companies', '/api/platform/recipes', '/api/platform/ingredients', '/api/platform/product-groups', '/api/platform/comparison-groups'] as $url) {
             $this->assertSame(403, $admin->get($url)->status, $url);
         }
         $this->assertSame(403, $admin->post('/api/platform/companies', ['name' => 'X', 'adminName' => 'Y Z', 'adminEmail' => 'y@example.test'])->status);
@@ -176,5 +176,32 @@ class PlatformTest extends TestCase
         $r = $this->ok($s->post('/api/platform/companies', ['name' => 'Bar Due', 'adminName' => 'Luigi Due', 'adminEmail' => 'bar.mario@example.test', 'sendEmail' => true]));
         $this->assertSame('outbox', $r['invitation']['mail']);
         $this->assertArrayHasKey('inviteLink', $r['invitation']);
+    }
+
+    /** NUOVO (D58) — stesso nome e stesso fornitore in più clienti = una riga, con statistiche e media per agente. */
+    public function test_prodotti_raggruppati_per_nome_e_fornitore(): void
+    {
+        $t = $this->loginAs('admin.t@example.test');
+        $o = $this->loginAs('admin.o@example.test');
+        $add = fn (ApiClient $c, string $code, string $name, ?string $sup, string $price, string $agent, string $content = '0.72') => $this->ok($c->post('/api/ingredients', [
+            'code' => $code, 'name' => $name, 'supplier' => $sup, 'packageContent' => $content, 'packageUnit' => 'kg', 'usageUnit' => 'g',
+            'initialPrice' => ['packagePrice' => $price, 'validFrom' => '2026-01-01', 'agentName' => $agent]]))['id'];
+        $add($t, 'A1', "Acciughe sott'olio", 'MAAR', '12.50', 'Rossi');
+        $add($o, 'A1', "ACCIUGHE SOTT'OLIO", 'maar', '11', 'Bianchi');
+        $add($o, 'A2', "Acciughe sott'olio 720 gr", 'MAAR', '11', 'Bianchi');   // nome diverso: altro prodotto
+        $add($t, 'A3', "Acciughe sott'olio", 'DAC', '10', 'Verdi');              // altro fornitore: altro prodotto
+        $add($t, 'A4', 'Senza fornitore', null, '5', '', '1');
+        $add($o, 'A5', 'Senza fornitore', null, '6', '', '1');                   // senza fornitore: mai insieme
+        $super = $this->loginAs('super@example.test');
+        $r = $this->ok($super->get('/api/platform/product-groups?q=acciughe'));
+        $this->assertSame(3, $r['meta']['total']);
+        $g = collect($r['data'])->first(fn ($x) => $x['companies'] === 2);
+        $this->assertSame(['MAAR', 2], [mb_strtoupper($g['supplier']), count($g['members'])]);
+        $this->assertSame('kg', $g['stats'][0]['baseUnit']);
+        $this->assertSame(['15.2777', '17.3611'], [substr($g['stats'][0]['min'], 0, 7), substr($g['stats'][0]['max'], 0, 7)]);
+        $this->assertSame(['Bianchi', 'Rossi'], array_column($g['agents'], 'agent'));
+        $this->assertSame(1, $this->ok($super->get('/api/platform/product-groups?q=acciughe&multi=1'))['meta']['total']);
+        $this->assertSame(2, $this->ok($super->get('/api/platform/product-groups?q=senza fornitore'))['meta']['total']);
+        $this->assertSame(1, $this->ok($super->get('/api/platform/product-groups?q=acciughe&supplier=dac'))['meta']['total']);
     }
 }

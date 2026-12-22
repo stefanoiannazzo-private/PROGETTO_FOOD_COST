@@ -1260,3 +1260,29 @@ span.ellipsis.topbar-company { display: inline-block; }
   .po-head { grid-template-columns: minmax(0, 1fr); }
   .po-bar-send { position: static; box-shadow: none; }
 }
+
+/* NUOVO (D58) — Console: prodotti raggruppati per nome e fornitore */
+.pg-list { display: flex; flex-direction: column; }
+.pg-group { border-top: 1px solid var(--border); }
+.pg-head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 70px repeat(3, 108px) 100px; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pg-head:hover { background: var(--hover, rgba(0,0,0,.03)); }
+.pg-chev { display: inline-flex; color: var(--text-2, #777); transition: transform .15s; }
+.pg-open .pg-chev { transform: rotate(90deg); }
+.pg-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pg-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.pg-cell { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+.pg-lab { display: none; }
+.pg-body { padding: 4px 14px 14px 46px; display: flex; flex-direction: column; gap: 10px; background: var(--surface-2, rgba(0,0,0,.02)); }
+.pg-members td, .pg-members th { padding-top: 8px; padding-bottom: 8px; }
+.pg-colhead { cursor: default; padding-top: 8px; padding-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-2, #777); border-top: 1px solid var(--border); }
+.pg-colhead:hover { background: none; }
+.pg-colhead .pg-cell { font-size: 12px; }
+@media (max-width: 760px) {
+  .pg-head.pg-colhead { display: none; }
+  .pg-head { display: flex; flex-wrap: wrap; gap: 8px 10px; padding-left: 40px; position: relative; }
+  .pg-chev { position: absolute; left: 14px; top: 14px; }
+  .pg-title { flex: 0 0 100%; }
+  .pg-cell { flex: 0 0 calc(33.33% - 7px); text-align: left; font-size: 13px; }
+  .pg-lab { display: block; font-size: 11px; color: var(--text-2, #777); }
+  .pg-body { padding-left: 14px; }
+}

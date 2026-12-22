@@ -324,6 +324,7 @@ Route::prefix('platform')->group(function () {
     Route::post('/recipe-templates/{id}/photo/accept', [RecipeTemplateController::class, 'adminPhotoAccept']);
     Route::delete('/recipe-templates/{id}/photo', [RecipeTemplateController::class, 'adminPhotoDelete']);
     Route::get('/ingredients', [PlatformController::class, 'ingredients']);
+    Route::get('/product-groups', [PlatformController::class, 'productGroups']); // NUOVO (D58)
     Route::get('/suppliers', [PlatformController::class, 'suppliers']);
     Route::get('/price-stats', [PlatformController::class, 'priceStats']);
     Route::get('/comparison-groups', [PlatformController::class, 'groups']);
